@@ -1,0 +1,14 @@
+/* SheetFocus — Minimal isolated host anchor (all component CSS lives inside Shadow DOM) */
+#sheetfocus-host {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  overflow: visible !important;
+  pointer-events: none !important;
+  z-index: 2147483000 !important;
+  border: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}

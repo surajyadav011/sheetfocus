@@ -1,0 +1,1938 @@
+(function () {
+  'use strict';
+
+  if (window.__SHEETFOCUS_INITIALIZED__) return;
+  window.__SHEETFOCUS_INITIALIZED__ = true;
+
+  const Config = globalThis.FocusCellConfig;
+  if (!Config) return;
+
+  const STORAGE_AREA = chrome.storage.sync || chrome.storage.local;
+
+  // ---------------------------------------------------------------------------
+  // State
+  // ---------------------------------------------------------------------------
+  let settings = Config.sanitizeSettings(Config.DEFAULT_SETTINGS);
+  let lastClickPoint = null;       // { x, y, ts }
+  let lastPointerY = null;         // for Reading Ruler
+  let lastPointerX = null;
+  let lastCellRect = null;         // { left, top, width, height }
+  let lastActiveCellLabel = '';
+  let lastActiveParsed = null;     // { col, row, cell }
+
+  // Peek mode state (temporary hold-to-focus)
+  let isPeeking = false;
+  let peekDelayTimer = null;
+
+  // Data-entry Anchor state ("remember which column I was working in")
+  let anchorInfo = null;           // { col: 'D', row: '14', cell: 'D14', pinned: bool }
+  let isDrifted = false;
+
+  // Timers & observers
+  let detectTimerIds = [];
+  let rafId = null;
+  let rulerRafId = null;
+  let isScrolling = false;
+  let scrollSettleTimer = null;
+  let canvasBlockedWarned = false;
+  let toastTimer = null;
+  let cellBadgeObserver = null;
+  let pillDragState = null;
+
+  const isOverlayWanted = () =>
+    Boolean(settings.extensionEnabled && (settings.focusActive || isPeeking));
+
+  // ---------------------------------------------------------------------------
+  // Shadow DOM Root & Styles
+  // ---------------------------------------------------------------------------
+  const host = document.createElement('div');
+  host.id = 'sheetfocus-host';
+  const shadow = host.attachShadow({ mode: 'open' });
+
+  const SHADOW_CSS = `
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    :host {
+      all: initial;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+
+    /* Overlay container clipped strictly to the spreadsheet grid */
+    .sf-viewport {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 0;
+      height: 0;
+      overflow: hidden;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 170ms cubic-bezier(0.22, 1, 0.36, 1), visibility 170ms linear;
+      z-index: 1;
+    }
+
+    .sf-viewport.is-visible {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .sf-band,
+    .sf-dim,
+    .sf-ring {
+      position: absolute;
+      pointer-events: none;
+      will-change: left, top, width, height, opacity;
+    }
+
+    .sf-viewport.is-smooth:not(.is-scrolling) .sf-band,
+    .sf-viewport.is-smooth:not(.is-scrolling) .sf-dim,
+    .sf-viewport.is-smooth:not(.is-scrolling) .sf-ring {
+      transition:
+        left 115ms cubic-bezier(0.2, 0.9, 0.3, 1),
+        top 115ms cubic-bezier(0.2, 0.9, 0.3, 1),
+        width 115ms cubic-bezier(0.2, 0.9, 0.3, 1),
+        height 115ms cubic-bezier(0.2, 0.9, 0.3, 1),
+        opacity 160ms ease,
+        background-color 220ms ease,
+        border-color 220ms ease,
+        box-shadow 220ms ease;
+    }
+
+    .sf-band {
+      background-color: var(--sf-live-fill, rgba(16, 185, 129, 0.16));
+    }
+
+    .sf-band-row-left,
+    .sf-band-row-right {
+      border-top: 1px solid var(--sf-live-edge, rgba(16, 185, 129, 0.32));
+      border-bottom: 1px solid var(--sf-live-edge, rgba(16, 185, 129, 0.32));
+    }
+
+    .sf-band-col-top,
+    .sf-band-col-bottom {
+      border-left: 1px solid var(--sf-live-edge, rgba(16, 185, 129, 0.32));
+      border-right: 1px solid var(--sf-live-edge, rgba(16, 185, 129, 0.32));
+    }
+
+    .sf-dim {
+      background-color: var(--sf-dim, rgba(15, 23, 42, 0.24));
+      opacity: 0;
+    }
+
+    .sf-ring {
+      border-style: solid;
+      border-width: var(--sf-border-w, 2px);
+      border-color: var(--sf-live-ring, #059669);
+      border-radius: 2px;
+      box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.65),
+        0 0 14px var(--sf-live-glow, rgba(16, 185, 129, 0.38));
+    }
+
+    /* Reading Ruler layer (follows mouse Y without selecting any cell) */
+    .sf-ruler-viewport {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 0;
+      height: 0;
+      overflow: hidden;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 140ms ease, visibility 140ms linear;
+      z-index: 2;
+    }
+
+    .sf-ruler-viewport.is-visible {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .sf-ruler-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: var(--sf-ruler-h, 24px);
+      background: var(--sf-ruler-fill, rgba(16, 185, 129, 0.18));
+      border-top: 1.5px solid var(--sf-ruler-edge, rgba(16, 185, 129, 0.55));
+      border-bottom: 1.5px solid var(--sf-ruler-edge, rgba(16, 185, 129, 0.55));
+      box-shadow: 0 2px 10px rgba(2, 6, 23, 0.08);
+      transform: translate3d(0, 0, 0);
+      will-change: transform;
+    }
+
+    .sf-ruler-bar::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 1px;
+      background: var(--sf-ruler-edge, rgba(16, 185, 129, 0.35));
+      opacity: 0.45;
+      transform: translateY(-50%);
+    }
+
+    /* On-sheet floating control pill */
+    .sf-pill {
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%) translateY(0);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 35px;
+      padding: 0 7px 0 5px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.91);
+      backdrop-filter: blur(14px) saturate(165%);
+      -webkit-backdrop-filter: blur(14px) saturate(165%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow:
+        0 10px 28px rgba(2, 6, 23, 0.32),
+        0 2px 6px rgba(2, 6, 23, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1;
+      pointer-events: auto;
+      user-select: none;
+      z-index: 4;
+      transition:
+        opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        background-color 180ms ease,
+        border-color 200ms ease,
+        box-shadow 200ms ease;
+    }
+
+    .sf-pill.is-hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(-50%) translateY(-10px) scale(0.96);
+    }
+
+    .sf-pill.is-active {
+      border-color: var(--sf-pill-border, rgba(16, 185, 129, 0.55));
+      box-shadow:
+        0 10px 28px rgba(2, 6, 23, 0.36),
+        0 0 0 1px var(--sf-pill-glow, rgba(16, 185, 129, 0.25)),
+        inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    }
+
+    .sf-pill.is-drifted.is-active {
+      border-color: var(--sf-drift-edge, rgba(245, 158, 11, 0.65));
+      box-shadow:
+        0 10px 28px rgba(2, 6, 23, 0.36),
+        0 0 0 1px var(--sf-drift-glow, rgba(245, 158, 11, 0.30)),
+        inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    }
+
+    .sf-pill.is-disabled {
+      background: rgba(15, 23, 42, 0.68);
+      border-color: rgba(148, 163, 184, 0.20);
+      opacity: 0.78;
+    }
+
+    .sf-pill.is-disabled:hover {
+      opacity: 1;
+    }
+
+    .sf-pill.is-dragging {
+      cursor: grabbing !important;
+      transition: none !important;
+      box-shadow: 0 16px 36px rgba(2, 6, 23, 0.45);
+    }
+
+    .sf-drag-grip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 14px;
+      height: 24px;
+      cursor: grab;
+      color: rgba(148, 163, 184, 0.52);
+      border-radius: 6px;
+      transition: color 150ms ease;
+    }
+
+    .sf-drag-grip:hover {
+      color: #e2e8f0;
+    }
+
+    .sf-focus-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 24px;
+      padding: 0 7px 0 5px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background-color 150ms ease, opacity 150ms ease;
+    }
+
+    .sf-focus-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .sf-focus-btn:disabled {
+      cursor: default;
+      opacity: 0.6;
+    }
+
+    .sf-dot {
+      position: relative;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #64748b;
+      transition: background-color 180ms ease, box-shadow 180ms ease;
+      flex-shrink: 0;
+    }
+
+    .sf-pill.is-ready .sf-dot {
+      background: #94a3b8;
+    }
+
+    .sf-pill.is-active .sf-dot {
+      background: var(--sf-live-accent, #10b981);
+      box-shadow: 0 0 8px var(--sf-live-accent, #10b981);
+    }
+
+    .sf-pill.is-active .sf-dot::after {
+      content: '';
+      position: absolute;
+      inset: -3px;
+      border-radius: 50%;
+      border: 1.5px solid var(--sf-live-accent, #10b981);
+      animation: sfPulse 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+
+    @keyframes sfPulse {
+      0% { transform: scale(0.75); opacity: 0.9; }
+      70% { transform: scale(1.65); opacity: 0; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+
+    .sf-label {
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    .sf-meta-badge {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 21px;
+      padding: 0 7px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      color: #e2e8f0;
+      font: inherit;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+    }
+
+    .sf-meta-badge:hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .sf-meta-badge:active {
+      transform: scale(0.95);
+    }
+
+    .sf-meta-badge.is-cell {
+      background: var(--sf-pill-chip, rgba(16, 185, 129, 0.22));
+      border-color: var(--sf-pill-border, rgba(16, 185, 129, 0.45));
+      color: #f8fafc;
+    }
+
+    .sf-anchor-chip {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 21px;
+      padding: 0 7px;
+      border-radius: 999px;
+      background: var(--sf-drift-chip, rgba(245, 158, 11, 0.22));
+      border: 1px solid var(--sf-drift-edge, rgba(245, 158, 11, 0.55));
+      color: #fef3c7;
+      font: inherit;
+      font-size: 10.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: transform 140ms ease, background-color 150ms ease;
+      animation: sfChipPop 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .sf-anchor-chip:hover {
+      background: var(--sf-drift-edge, rgba(245, 158, 11, 0.38));
+      transform: translateY(-0.5px);
+    }
+
+    .sf-anchor-chip.is-hidden {
+      display: none;
+    }
+
+    @keyframes sfChipPop {
+      from { opacity: 0; transform: scale(0.85); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    .sf-icon-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #94a3b8;
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, transform 120ms ease;
+      flex-shrink: 0;
+    }
+
+    .sf-icon-btn:hover {
+      background: rgba(255, 255, 255, 0.10);
+      color: #f8fafc;
+    }
+
+    .sf-icon-btn:active {
+      transform: scale(0.92);
+    }
+
+    .sf-icon-btn.is-on {
+      background: var(--sf-pill-chip, rgba(16, 185, 129, 0.22));
+      border-color: var(--sf-pill-border, rgba(16, 185, 129, 0.48));
+      color: #f8fafc;
+    }
+
+    .sf-icon-btn.is-pinned {
+      background: var(--sf-drift-chip, rgba(245, 158, 11, 0.22));
+      border-color: var(--sf-drift-edge, rgba(245, 158, 11, 0.52));
+      color: #fde68a;
+    }
+
+    .sf-pill.is-disabled .sf-tools-group {
+      display: none;
+    }
+
+    .sf-tools-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .sf-divider {
+      width: 1px;
+      height: 16px;
+      background: rgba(255, 255, 255, 0.13);
+      flex-shrink: 0;
+      margin: 0 2px;
+    }
+
+    /* Master ON/OFF spring switch */
+    .sf-switch {
+      appearance: none;
+      position: relative;
+      width: 36px;
+      height: 20px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: #334155;
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+      transition: background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+    }
+
+    .sf-switch:hover {
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .sf-switch::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #f8fafc;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+      transition: transform 240ms cubic-bezier(0.34, 1.4, 0.5, 1);
+    }
+
+    .sf-switch[aria-checked="true"] {
+      background: var(--sf-accent, #10b981);
+      border-color: transparent;
+      box-shadow: 0 0 10px var(--sf-pill-glow, rgba(16, 185, 129, 0.38));
+    }
+
+    .sf-switch[aria-checked="true"]::after {
+      transform: translateX(16px);
+    }
+
+    /* Toast HUD */
+    .sf-toast {
+      position: fixed;
+      bottom: 52px;
+      left: 50%;
+      transform: translateX(-50%) translateY(14px) scale(0.96);
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 9px 15px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.93);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 14px 36px rgba(2, 6, 23, 0.40);
+      color: #f8fafc;
+      font-size: 12.5px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      pointer-events: none;
+      opacity: 0;
+      z-index: 5;
+      transition:
+        opacity 210ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 230ms cubic-bezier(0.22, 1, 0.36, 1);
+      white-space: nowrap;
+    }
+
+    .sf-toast.is-visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0) scale(1);
+    }
+
+    .sf-toast-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #94a3b8;
+      flex-shrink: 0;
+    }
+
+    .sf-toast.is-on .sf-toast-dot {
+      background: var(--sf-accent, #10b981);
+      box-shadow: 0 0 10px var(--sf-accent, #10b981);
+    }
+
+    .sf-toast.is-off .sf-toast-dot {
+      background: #64748b;
+    }
+
+    .sf-toast.is-warn .sf-toast-dot {
+      background: var(--sf-drift, #f59e0b);
+      box-shadow: 0 0 8px var(--sf-drift, #f59e0b);
+    }
+
+    .sf-toast kbd {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.10);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #e2e8f0;
+    }
+  `;
+
+  const styleEl = document.createElement('style');
+  styleEl.textContent = SHADOW_CSS;
+  shadow.appendChild(styleEl);
+
+  // Viewport + Focus Overlay elements
+  const viewport = document.createElement('div');
+  viewport.className = 'sf-viewport';
+
+  const dimTL = createDiv('sf-dim');
+  const dimTR = createDiv('sf-dim');
+  const dimBL = createDiv('sf-dim');
+  const dimBR = createDiv('sf-dim');
+
+  const bandRowLeft = createDiv('sf-band sf-band-row-left');
+  const bandRowRight = createDiv('sf-band sf-band-row-right');
+  const bandColTop = createDiv('sf-band sf-band-col-top');
+  const bandColBottom = createDiv('sf-band sf-band-col-bottom');
+  const activeRing = createDiv('sf-ring');
+
+  viewport.append(
+    dimTL, dimTR, dimBL, dimBR,
+    bandRowLeft, bandRowRight, bandColTop, bandColBottom,
+    activeRing
+  );
+
+  // Reading Ruler overlay (independent of Focus Mode!)
+  const rulerViewport = document.createElement('div');
+  rulerViewport.className = 'sf-ruler-viewport';
+  const rulerBar = createDiv('sf-ruler-bar');
+  rulerViewport.appendChild(rulerBar);
+
+  // On-sheet floating toggle pill
+  const pill = document.createElement('div');
+  pill.className = 'sf-pill is-hidden';
+  pill.setAttribute('role', 'toolbar');
+  pill.setAttribute('aria-label', 'SheetFocus Controls');
+
+  const grip = document.createElement('span');
+  grip.className = 'sf-drag-grip';
+  grip.title = 'Drag to reposition';
+  grip.innerHTML = `<svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor" aria-hidden="true">
+    <circle cx="2" cy="2.5" r="1.1"/><circle cx="6" cy="2.5" r="1.1"/>
+    <circle cx="2" cy="7" r="1.1"/><circle cx="6" cy="7" r="1.1"/>
+    <circle cx="2" cy="11.5" r="1.1"/><circle cx="6" cy="11.5" r="1.1"/>
+  </svg>`;
+
+  const focusBtn = document.createElement('button');
+  focusBtn.type = 'button';
+  focusBtn.className = 'sf-focus-btn';
+
+  const dotEl = document.createElement('span');
+  dotEl.className = 'sf-dot';
+
+  const labelEl = document.createElement('span');
+  labelEl.className = 'sf-label';
+  labelEl.textContent = 'Focus';
+
+  focusBtn.append(dotEl, labelEl);
+
+  const metaBadge = document.createElement('button');
+  metaBadge.type = 'button';
+  metaBadge.className = 'sf-meta-badge';
+  metaBadge.textContent = 'Alt+S';
+
+  const anchorChip = document.createElement('button');
+  anchorChip.type = 'button';
+  anchorChip.className = 'sf-anchor-chip is-hidden';
+  anchorChip.title = 'Click to jump back to your data-entry cell';
+
+  const toolsGroup = document.createElement('span');
+  toolsGroup.className = 'sf-tools-group';
+
+  const rulerBtn = document.createElement('button');
+  rulerBtn.type = 'button';
+  rulerBtn.className = 'sf-icon-btn';
+  rulerBtn.title = 'Reading Ruler — horizontal mouse guide (without selecting cells)';
+  rulerBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+    <path d="M3 7h18M3 17h18"/>
+    <path d="M3 12h18" stroke-dasharray="2.5 2.5" stroke-opacity="0.7"/>
+  </svg>`;
+
+  const pinBtn = document.createElement('button');
+  pinBtn.type = 'button';
+  pinBtn.className = 'sf-icon-btn';
+  pinBtn.title = 'Pin Anchor Column (Alt+P) — alerts you when drifting to another column';
+  pinBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 17v5"/>
+    <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
+  </svg>`;
+
+  toolsGroup.append(metaBadge, anchorChip, rulerBtn, pinBtn);
+
+  const divider = document.createElement('span');
+  divider.className = 'sf-divider';
+
+  const masterSwitch = document.createElement('button');
+  masterSwitch.type = 'button';
+  masterSwitch.className = 'sf-switch';
+  masterSwitch.setAttribute('role', 'switch');
+  masterSwitch.setAttribute('aria-checked', 'true');
+  masterSwitch.title = 'Master On/Off — completely disables extension & shortcut when off';
+
+  pill.append(grip, focusBtn, toolsGroup, divider, masterSwitch);
+
+  // Toast HUD
+  const toast = document.createElement('div');
+  toast.className = 'sf-toast';
+  const toastDot = document.createElement('span');
+  toastDot.className = 'sf-toast-dot';
+  const toastText = document.createElement('span');
+  toast.append(toastDot, toastText);
+
+  shadow.append(viewport, rulerViewport, pill, toast);
+  (document.documentElement || document.body).appendChild(host);
+
+  function createDiv(cls) {
+    const el = document.createElement('div');
+    el.className = cls;
+    return el;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Theme & UI Synchronization
+  // ---------------------------------------------------------------------------
+  function recomputeDriftState() {
+    if (!settings.anchorEnabled || !anchorInfo || !lastActiveParsed) {
+      isDrifted = false;
+      return;
+    }
+    isDrifted = lastActiveParsed.col !== anchorInfo.col;
+  }
+
+  function applyThemeVars() {
+    const primaryHex = settings.color || '#10b981';
+    const driftHex = settings.anchorDriftColor || '#f59e0b';
+    const useDrift = isDrifted && settings.anchorEnabled && settings.anchorColorShift;
+    const liveHex = useDrift ? driftHex : primaryHex;
+    const liveRing = Config.getAccentBorderColor(liveHex);
+    const fillAlpha = settings.opacity;
+    const edgeAlpha = Math.min(0.75, fillAlpha + 0.16);
+
+    host.style.setProperty('--sf-accent', primaryHex);
+    host.style.setProperty('--sf-drift', driftHex);
+    host.style.setProperty('--sf-drift-edge', Config.hexToRgba(driftHex, 0.58));
+    host.style.setProperty('--sf-drift-glow', Config.hexToRgba(driftHex, 0.32));
+    host.style.setProperty('--sf-drift-chip', Config.hexToRgba(driftHex, 0.22));
+
+    host.style.setProperty('--sf-live-accent', liveHex);
+    host.style.setProperty('--sf-live-fill', Config.hexToRgba(liveHex, fillAlpha));
+    host.style.setProperty('--sf-live-edge', Config.hexToRgba(liveHex, edgeAlpha));
+    host.style.setProperty('--sf-live-ring', liveRing);
+    host.style.setProperty('--sf-live-glow', Config.hexToRgba(liveHex, 0.38));
+
+    host.style.setProperty('--sf-dim', `rgba(15, 23, 42, ${settings.dimOpacity})`);
+    host.style.setProperty('--sf-border-w', `${settings.borderThickness}px`);
+    host.style.setProperty('--sf-pill-border', Config.hexToRgba(primaryHex, 0.52));
+    host.style.setProperty('--sf-pill-glow', Config.hexToRgba(primaryHex, 0.32));
+    host.style.setProperty('--sf-pill-chip', Config.hexToRgba(primaryHex, 0.22));
+
+    // Reading Ruler styling
+    host.style.setProperty('--sf-ruler-h', `${settings.rulerHeight}px`);
+    host.style.setProperty('--sf-ruler-fill', Config.hexToRgba(primaryHex, settings.rulerOpacity));
+    host.style.setProperty('--sf-ruler-edge', Config.hexToRgba(primaryHex, Math.min(0.85, settings.rulerOpacity + 0.34)));
+
+    viewport.classList.toggle('is-smooth', Boolean(settings.smoothAnimation));
+  }
+
+  function updatePillUI() {
+    recomputeDriftState();
+    applyThemeVars();
+
+    const shortcutLabel = Config.formatShortcut(settings.shortcut);
+    const showPill = Boolean(settings.showFloatingPill);
+    const active = isOverlayWanted();
+
+    pill.classList.toggle('is-hidden', !showPill);
+    pill.classList.toggle('is-drifted', isDrifted && settings.anchorColorShift);
+    masterSwitch.setAttribute('aria-checked', settings.extensionEnabled ? 'true' : 'false');
+
+    if (!settings.extensionEnabled) {
+      pill.classList.add('is-disabled');
+      pill.classList.remove('is-ready', 'is-active');
+      focusBtn.disabled = true;
+      labelEl.textContent = 'Focus OFF';
+      masterSwitch.title = 'Turn SheetFocus ON';
+      return;
+    }
+
+    pill.classList.remove('is-disabled');
+    focusBtn.disabled = false;
+    masterSwitch.title = 'Turn SheetFocus completely OFF';
+
+    // Ruler & Pin icon states
+    rulerBtn.classList.toggle('is-on', Boolean(settings.rulerEnabled));
+    pinBtn.style.display = settings.anchorEnabled ? 'inline-flex' : 'none';
+    pinBtn.classList.toggle('is-pinned', Boolean(anchorInfo));
+    pinBtn.title = anchorInfo
+      ? `Anchored to ${anchorInfo.cell} (Col ${anchorInfo.col}) — click or Alt+P to ${anchorInfo.pinned ? 'unpin' : 'lock'}`
+      : 'Pin Anchor Column (Alt+P) — alerts you when drifting to another column';
+
+    // Return-to-anchor chip when drifted away from entry column!
+    if (settings.anchorEnabled && anchorInfo && isDrifted) {
+      anchorChip.classList.remove('is-hidden');
+      anchorChip.textContent = `↩ ${anchorInfo.cell}`;
+      anchorChip.title = `You were editing Col ${anchorInfo.col} (${anchorInfo.cell}) — click to jump back`;
+    } else {
+      anchorChip.classList.add('is-hidden');
+    }
+
+    if (active) {
+      pill.classList.add('is-active');
+      pill.classList.remove('is-ready');
+      labelEl.textContent = isPeeking && !settings.focusActive ? 'Peek' : 'Focus ON';
+      focusBtn.title = isPeeking && !settings.focusActive
+        ? `Release ${settings.peekKey} to exit Peek Mode`
+        : `Click or press ${shortcutLabel} to exit Focus Mode`;
+
+      const showCell = settings.showCellBadge && lastActiveCellLabel;
+      metaBadge.style.display = 'inline-flex';
+      if (showCell) {
+        metaBadge.textContent = lastActiveCellLabel;
+        metaBadge.classList.add('is-cell');
+        metaBadge.title = settings.quickCopyEnabled
+          ? `Click to copy "${lastActiveCellLabel}" (or press Alt+C)`
+          : `Active cell: ${lastActiveCellLabel}`;
+      } else {
+        metaBadge.textContent = shortcutLabel;
+        metaBadge.classList.remove('is-cell');
+        metaBadge.title = `Shortcut: ${shortcutLabel}`;
+      }
+    } else {
+      pill.classList.add('is-ready');
+      pill.classList.remove('is-active');
+      labelEl.textContent = 'Focus';
+      focusBtn.title = `Click or press ${shortcutLabel} to highlight active row & column`;
+
+      metaBadge.style.display = 'inline-flex';
+      if (settings.showCellBadge && lastActiveCellLabel && settings.quickCopyEnabled) {
+        metaBadge.textContent = lastActiveCellLabel;
+        metaBadge.classList.remove('is-cell');
+        metaBadge.title = `Click to copy "${lastActiveCellLabel}" • Press ${shortcutLabel} to focus`;
+      } else {
+        metaBadge.textContent = shortcutLabel;
+        metaBadge.classList.remove('is-cell');
+        metaBadge.title = `Press ${shortcutLabel} to toggle Focus Mode`;
+      }
+    }
+  }
+
+  function showToast(htmlContent, tone = 'on', duration = 1450) {
+    if (!settings.showToasts) return;
+    if (toastTimer) clearTimeout(toastTimer);
+    toast.className = `sf-toast is-${tone} is-visible`;
+    toastText.innerHTML = htmlContent;
+    toastTimer = setTimeout(() => {
+      toast.classList.remove('is-visible');
+    }, duration);
+  }
+
+  function persistSettings(patch) {
+    settings = Config.sanitizeSettings({ ...settings, ...patch });
+    updatePillUI();
+    STORAGE_AREA.set(patch, () => {
+      try {
+        chrome.runtime.sendMessage({ type: 'FOCUS_CELL_BADGE_SYNC', settings });
+      } catch (_) {}
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Quick Copy Coordinate & Jump Back to Anchor
+  // ---------------------------------------------------------------------------
+  function copyTextToClipboard(text) {
+    if (!text) return false;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+      return true;
+    }
+    return fallbackCopy(text);
+  }
+
+  function fallbackCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function quickCopyActiveCoordinate() {
+    if (!settings.extensionEnabled || !settings.quickCopyEnabled) return;
+    const coord = readActiveCellLabel() || lastActiveCellLabel;
+    if (!coord) {
+      showToast('Select a cell first to copy coordinate', 'warn', 1300);
+      return;
+    }
+    copyTextToClipboard(coord);
+    showToast(`Copied <strong>${escapeHtml(coord)}</strong> to clipboard`, 'on', 1200);
+  }
+
+  function jumpToCellAddress(cellAddress) {
+    const nb = document.getElementById('t-name-box');
+    if (!nb || !cellAddress) {
+      copyTextToClipboard(cellAddress);
+      showToast(`Copied <strong>${escapeHtml(cellAddress)}</strong> — paste in Name Box`, 'warn', 1600);
+      return;
+    }
+    try {
+      nb.focus();
+      nb.value = cellAddress;
+      nb.dispatchEvent(new Event('input', { bubbles: true }));
+      nb.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true
+      }));
+      nb.dispatchEvent(new KeyboardEvent('keyup', {
+        key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true
+      }));
+      showToast(`Back to <strong>${escapeHtml(cellAddress)}</strong> (Col ${escapeHtml(Config.parseCellAddress(cellAddress)?.col || '')})`, 'on', 1250);
+      setTimeout(() => {
+        if (isOverlayWanted()) scheduleDetect({ preferFull: true, burst: true });
+      }, 90);
+    } catch (_) {
+      copyTextToClipboard(cellAddress);
+      showToast(`Copied <strong>${escapeHtml(cellAddress)}</strong>`, 'warn', 1400);
+    }
+  }
+
+  function setAnchorFromCurrent(pinned = true) {
+    if (!settings.extensionEnabled || !settings.anchorEnabled) return;
+    const label = readActiveCellLabel() || lastActiveCellLabel;
+    const parsed = Config.parseCellAddress(label);
+    if (!parsed) {
+      showToast('Select a valid cell (e.g. D14) to pin anchor', 'warn', 1400);
+      return;
+    }
+    // Toggle unpin if pressing Pin again on same pinned column
+    if (pinned && anchorInfo && anchorInfo.pinned && anchorInfo.col === parsed.col) {
+      anchorInfo = null;
+      updatePillUI();
+      showToast('Column Anchor cleared', 'off', 1100);
+      return;
+    }
+    anchorInfo = { ...parsed, pinned };
+    updatePillUI();
+    if (pinned) {
+      showToast(`Pinned entry column <strong>Col ${escapeHtml(parsed.col)}</strong> (${escapeHtml(parsed.cell)})`, 'on', 1500);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Active Cell Name Box Tracking
+  // ---------------------------------------------------------------------------
+  function readActiveCellLabel() {
+    const nb = document.getElementById('t-name-box');
+    if (!nb) return '';
+    const val = (nb.value !== undefined ? nb.value : nb.textContent || '').trim();
+    if (!val || val.length > 24) return '';
+    return val;
+  }
+
+  function syncActiveCellState() {
+    const next = readActiveCellLabel();
+    if (next === lastActiveCellLabel) return false;
+    lastActiveCellLabel = next;
+    lastActiveParsed = Config.parseCellAddress(next);
+    updatePillUI();
+    return true;
+  }
+
+  function syncNameBoxObserver() {
+    if (cellBadgeObserver) {
+      cellBadgeObserver.disconnect();
+      cellBadgeObserver = null;
+    }
+    const nb = document.getElementById('t-name-box');
+    if (!nb) return;
+    lastActiveCellLabel = readActiveCellLabel();
+    lastActiveParsed = Config.parseCellAddress(lastActiveCellLabel);
+    updatePillUI();
+
+    cellBadgeObserver = new MutationObserver(() => {
+      if (!settings.extensionEnabled) return;
+      if (syncActiveCellState() && isOverlayWanted()) {
+        scheduleDetect({ preferFull: false, burst: true });
+      }
+    });
+    cellBadgeObserver.observe(nb, { attributes: true, childList: true, characterData: true, subtree: true });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Overlay Rendering (Crosshair & Reading Ruler)
+  // ---------------------------------------------------------------------------
+  function hideOverlay() {
+    viewport.classList.remove('is-visible');
+    clearDetectTimers();
+  }
+
+  function hideRuler() {
+    rulerViewport.classList.remove('is-visible');
+  }
+
+  function updateReadingRuler() {
+    if (!settings.extensionEnabled || !settings.rulerEnabled || lastPointerY === null) {
+      hideRuler();
+      return;
+    }
+    const surface = findGridSurface();
+    if (!surface || surface.clipRect.width < 40 || surface.clipRect.height < 40) {
+      hideRuler();
+      return;
+    }
+    const c = surface.clipRect;
+    if (
+      lastPointerY < c.top || lastPointerY > c.top + c.height ||
+      (lastPointerX !== null && (lastPointerX < c.left || lastPointerX > c.left + c.width))
+    ) {
+      hideRuler();
+      return;
+    }
+    rulerViewport.style.left = `${c.left}px`;
+    rulerViewport.style.top = `${c.top}px`;
+    rulerViewport.style.width = `${c.width}px`;
+    rulerViewport.style.height = `${c.height}px`;
+
+    const h = settings.rulerHeight;
+    const relY = Math.max(0, Math.min(c.height - h, lastPointerY - c.top - h / 2));
+    rulerBar.style.transform = `translate3d(0, ${relY}px, 0)`;
+    rulerViewport.classList.add('is-visible');
+  }
+
+  function setBox(el, left, top, width, height, visible) {
+    if (!visible || width <= 0 || height <= 0) {
+      el.style.opacity = '0';
+      el.style.width = '0px';
+      el.style.height = '0px';
+      return;
+    }
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+    el.style.width = `${width}px`;
+    el.style.height = `${height}px`;
+    el.style.opacity = '1';
+  }
+
+  function renderOverlay(cellRect, clipRect) {
+    if (!isOverlayWanted() || !cellRect || !clipRect) {
+      hideOverlay();
+      return;
+    }
+
+    viewport.style.left = `${clipRect.left}px`;
+    viewport.style.top = `${clipRect.top}px`;
+    viewport.style.width = `${clipRect.width}px`;
+    viewport.style.height = `${clipRect.height}px`;
+
+    const relLeft = cellRect.left - clipRect.left;
+    const relTop = cellRect.top - clipRect.top;
+    const relRight = relLeft + cellRect.width;
+    const relBottom = relTop + cellRect.height;
+
+    const cW = clipRect.width;
+    const cH = clipRect.height;
+
+    if (relRight <= 0 || relBottom <= 0 || relLeft >= cW || relTop >= cH) {
+      hideOverlay();
+      return;
+    }
+
+    const x1 = Math.max(0, relLeft);
+    const y1 = Math.max(0, relTop);
+    const x2 = Math.min(cW, relRight);
+    const y2 = Math.min(cH, relBottom);
+    const cellW = Math.max(0, x2 - x1);
+    const cellH = Math.max(0, y2 - y1);
+
+    const mode = settings.mode;
+    const showRow = mode === 'crosshair' || mode === 'row' || mode === 'spotlight';
+    const showCol = mode === 'crosshair' || mode === 'col' || mode === 'spotlight';
+    const showDim = mode === 'spotlight';
+
+    setBox(bandRowLeft, 0, y1, x1, cellH, showRow);
+    setBox(bandRowRight, x2, y1, cW - x2, cellH, showRow);
+    setBox(bandColTop, x1, 0, cellW, y1, showCol);
+    setBox(bandColBottom, x1, y2, cellW, cH - y2, showCol);
+
+    setBox(dimTL, 0, 0, x1, y1, showDim);
+    setBox(dimTR, x2, 0, cW - x2, y1, showDim);
+    setBox(dimBL, 0, y2, x1, cH - y2, showDim);
+    setBox(dimBR, x2, y2, cW - x2, cH - y2, showDim);
+
+    setBox(activeRing, x1, y1, cellW, cellH, Boolean(settings.showActiveBorder));
+
+    lastCellRect = { ...cellRect };
+    viewport.classList.add('is-visible');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Grid Surface & Active Cell Detection (Multi-Strategy Engine)
+  // ---------------------------------------------------------------------------
+  function findGridSurface() {
+    const container =
+      document.getElementById('waffle-grid-container') ||
+      document.querySelector('.grid-container') ||
+      document.querySelector('#docs-editor');
+
+    const canvases = container
+      ? Array.from(container.querySelectorAll('canvas'))
+      : Array.from(document.querySelectorAll('canvas'));
+
+    let bestCanvas = null;
+    let bestArea = 0;
+
+    for (const c of canvases) {
+      if (c.width < 100 || c.height < 100) continue;
+      const r = c.getBoundingClientRect();
+      if (r.width < 160 || r.height < 120) continue;
+      const area = r.width * r.height;
+      if (area > bestArea) {
+        bestArea = area;
+        bestCanvas = c;
+      }
+    }
+
+    if (!bestCanvas) return null;
+
+    const canvasRect = bestCanvas.getBoundingClientRect();
+    let clipRect = {
+      left: canvasRect.left,
+      top: canvasRect.top,
+      right: canvasRect.right,
+      bottom: canvasRect.bottom
+    };
+
+    if (container) {
+      const cr = container.getBoundingClientRect();
+      if (cr.width > 160 && cr.height > 120) {
+        clipRect = {
+          left: Math.max(clipRect.left, cr.left),
+          top: Math.max(clipRect.top, cr.top),
+          right: Math.min(clipRect.right, cr.right),
+          bottom: Math.min(clipRect.bottom, cr.bottom)
+        };
+      }
+    }
+
+    clipRect.left = Math.max(0, clipRect.left);
+    clipRect.top = Math.max(0, clipRect.top);
+    clipRect.right = Math.min(window.innerWidth, clipRect.right);
+    clipRect.bottom = Math.min(window.innerHeight, clipRect.bottom);
+
+    return {
+      canvas: bestCanvas,
+      canvasRect,
+      clipRect: {
+        left: clipRect.left,
+        top: clipRect.top,
+        width: Math.max(0, clipRect.right - clipRect.left),
+        height: Math.max(0, clipRect.bottom - clipRect.top)
+      }
+    };
+  }
+
+  function detectFromDomBorders(clipRect) {
+    const selectors = [
+      '#waffle-grid-container .active-cell-border',
+      '#waffle-grid-container .selection-border',
+      '.grid-container .active-cell-border',
+      '.grid-container .selection-border'
+    ];
+    for (const sel of selectors) {
+      const nodes = document.querySelectorAll(sel);
+      if (!nodes.length) continue;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      let found = 0;
+      for (const el of nodes) {
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
+          continue;
+        }
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) continue;
+        if (r.right < clipRect.left || r.left > clipRect.left + clipRect.width) continue;
+        if (r.bottom < clipRect.top || r.top > clipRect.top + clipRect.height) continue;
+        minX = Math.min(minX, r.left);
+        minY = Math.min(minY, r.top);
+        maxX = Math.max(maxX, r.right);
+        maxY = Math.max(maxY, r.bottom);
+        found++;
+      }
+      const w = maxX - minX;
+      const h = maxY - minY;
+      if (found > 0 && w >= 12 && h >= 10 && w < clipRect.width * 0.98 && h < clipRect.height * 0.98) {
+        return { left: minX, top: minY, width: w, height: h };
+      }
+    }
+    return null;
+  }
+
+  function detectFromActiveEditor(clipRect) {
+    const editor = document.querySelector('#waffle-rich-text-editor, .cell-input');
+    if (!editor) return null;
+    const holder = editor.closest('.input-box') || editor;
+    const r = holder.getBoundingClientRect();
+    if (r.width < 12 || r.height < 10) return null;
+    if (r.left < clipRect.left - 5 || r.top < clipRect.top - 5) return null;
+    if (r.left > clipRect.left + clipRect.width || r.top > clipRect.top + clipRect.height) return null;
+    if (r.top < 10 && r.left < 10) return null;
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  }
+
+  function isBorderBlueStrong(r, g, b) {
+    return b >= 145 && (b - r) >= 62 && (b - g) >= 30 && r <= 128 && g >= 50 && g <= 188;
+  }
+
+  function isBorderBlueSoft(r, g, b) {
+    return b >= 145 && (b - r) >= 42 && (b - g) >= 18 && r <= 178 && g >= 50 && g <= 212;
+  }
+
+  function findSelectionRectInBuffer(data, bufW, bufH, dprX, dprY, seedX, seedY) {
+    const isStrong = (x, y) => {
+      if (x < 0 || y < 0 || x >= bufW || y >= bufH) return false;
+      const idx = (y * bufW + x) * 4;
+      return isBorderBlueStrong(data[idx], data[idx + 1], data[idx + 2]);
+    };
+
+    const isSoft = (x, y) => {
+      if (x < 0 || y < 0 || x >= bufW || y >= bufH) return false;
+      const idx = (y * bufW + x) * 4;
+      return isBorderBlueSoft(data[idx], data[idx + 1], data[idx + 2]);
+    };
+
+    const edgeRatioH = (x1, x2, y) => {
+      if (x2 <= x1 || y < 0 || y >= bufH) return 0;
+      const step = Math.max(1, Math.floor((x2 - x1) / 36));
+      let hits = 0;
+      let total = 0;
+      for (let x = x1; x <= x2; x += step) {
+        total++;
+        if (isSoft(x, y) || isSoft(x, y - 1) || isSoft(x, y + 1)) hits++;
+      }
+      return total ? hits / total : 0;
+    };
+
+    const edgeRatioV = (y1, y2, x) => {
+      if (y2 <= y1 || x < 0 || x >= bufW) return 0;
+      const step = Math.max(1, Math.floor((y2 - y1) / 28));
+      let hits = 0;
+      let total = 0;
+      for (let y = y1; y <= y2; y += step) {
+        total++;
+        if (isSoft(x, y) || isSoft(x - 1, y) || isSoft(x + 1, y)) hits++;
+      }
+      return total ? hits / total : 0;
+    };
+
+    const interiorIsMostlyNotSolidBlue = (x1, y1, x2, y2) => {
+      const w = x2 - x1;
+      const h = y2 - y1;
+      if (w < 12 || h < 10) return false;
+      const padX = Math.max(3, Math.round(5 * dprX));
+      const padY = Math.max(3, Math.round(5 * dprY));
+      if (x1 + padX >= x2 - padX || y1 + padY >= y2 - padY) return true;
+
+      let blueCount = 0;
+      let samples = 0;
+      for (let r = 1; r <= 3; r++) {
+        const sy = Math.round(y1 + padY + ((h - 2 * padY) * r) / 4);
+        for (let c = 1; c <= 4; c++) {
+          const sx = Math.round(x1 + padX + ((w - 2 * padX) * c) / 5);
+          samples++;
+          if (isStrong(sx, sy)) blueCount++;
+        }
+      }
+      return blueCount / Math.max(1, samples) < 0.45;
+    };
+
+    const validateAndSnap = (candX1, candY1, candX2, candY2) => {
+      const minW = Math.round(14 * dprX);
+      const minH = Math.round(11 * dprY);
+      if (candX2 - candX1 < minW || candY2 - candY1 < minH) return null;
+      if (candX2 - candX1 > bufW * 0.985 && candY2 - candY1 > bufH * 0.985) return null;
+
+      let thickness = 0;
+      const midX = Math.round((candX1 + candX2) / 2);
+      for (let dy = -1; dy <= Math.ceil(9 * dprY); dy++) {
+        if (isStrong(midX, candY1 + dy)) thickness++;
+        else if (thickness > 0) break;
+      }
+      if (thickness > Math.max(8, Math.ceil(7 * dprY))) return null;
+
+      const rTop = edgeRatioH(candX1 + 2, candX2 - 2, candY1);
+      const rBot = edgeRatioH(candX1 + 2, candX2 - 2, candY2);
+      const rLeft = edgeRatioV(candY1 + 2, candY2 - 2, candX1);
+      const rRight = edgeRatioV(candY1 + 2, candY2 - 2, candX2);
+
+      if (rTop < 0.62 || rBot < 0.62 || rLeft < 0.62 || rRight < 0.62) return null;
+      if (!interiorIsMostlyNotSolidBlue(candX1, candY1, candX2, candY2)) return null;
+
+      let top = candY1;
+      while (top > 0 && isSoft(midX, top - 1) && candY1 - top < 4) top--;
+      let bot = candY2;
+      while (bot < bufH - 1 && isSoft(midX, bot + 1) && bot - candY2 < 4) bot++;
+      const midY = Math.round((top + bot) / 2);
+      let left = candX1;
+      while (left > 0 && isSoft(left - 1, midY) && candX1 - left < 4) left--;
+      let right = candX2;
+      while (right < bufW - 1 && isSoft(right + 1, midY) && right - candX2 < 4) right++;
+
+      return { x1: left, y1: top, x2: right, y2: bot, score: rTop + rBot + rLeft + rRight };
+    };
+
+    // Fast path 1: Outward 4-way raycast from click/seed point
+    if (
+      typeof seedX === 'number' && typeof seedY === 'number' &&
+      seedX >= 0 && seedY >= 0 && seedX < bufW && seedY < bufH
+    ) {
+      const sx = Math.round(seedX);
+      const sy = Math.round(seedY);
+      const maxScanX = Math.min(bufW - 1, Math.round(620 * dprX));
+      const maxScanY = Math.min(bufH - 1, Math.round(320 * dprY));
+
+      let top = -1, bot = -1, left = -1, right = -1;
+      for (let d = 1; d <= maxScanY; d++) {
+        if (top === -1 && sy - d >= 0 && isStrong(sx, sy - d)) top = sy - d;
+        if (bot === -1 && sy + d < bufH && isStrong(sx, sy + d)) bot = sy + d;
+        if (top !== -1 && bot !== -1) break;
+      }
+      for (let d = 1; d <= maxScanX; d++) {
+        if (left === -1 && sx - d >= 0 && isStrong(sx - d, sy)) left = sx - d;
+        if (right === -1 && sx + d < bufW && isStrong(sx + d, sy)) right = sx + d;
+        if (left !== -1 && right !== -1) break;
+      }
+      if (top !== -1 && bot !== -1 && left !== -1 && right !== -1) {
+        const hit = validateAndSnap(left, top, right, bot);
+        if (hit) return hit;
+      }
+    }
+
+    // Path 2: Strided horizontal stroke scan + closure verification
+    const minRun = Math.max(12, Math.round(22 * dprX));
+    const maxEdgeSpanY = Math.round(bufH * 0.96);
+    const stepY = Math.max(1, Math.round(2 * dprY));
+    const stepX = Math.max(1, Math.round(2 * dprX));
+
+    let best = null;
+    const seenKeys = new Set();
+
+    for (let y = 0; y < bufH; y += stepY) {
+      let x = 0;
+      while (x < bufW) {
+        if (!isStrong(x, y)) {
+          x += stepX;
+          continue;
+        }
+        let runStart = x;
+        while (runStart > 0 && isSoft(runStart - 1, y)) runStart--;
+        let runEnd = x;
+        while (runEnd < bufW - 1 && isSoft(runEnd + 1, y)) runEnd++;
+
+        if (runEnd - runStart >= minRun) {
+          const probeX = Math.round((runStart + runEnd) / 2);
+          let vThick = 0;
+          for (let ty = -2; ty <= Math.ceil(8 * dprY); ty++) {
+            if (isStrong(probeX, y + ty)) vThick++;
+          }
+          if (vThick <= Math.max(7, Math.ceil(6 * dprY))) {
+            let traceL = runStart;
+            let traceR = runEnd;
+            const probeY = Math.min(bufH - 1, y + Math.max(4, Math.round(5 * dprY)));
+            for (let dx = -2; dx <= 2; dx++) {
+              if (isStrong(runStart + dx, probeY)) { traceL = runStart + dx; break; }
+            }
+            for (let dx = -2; dx <= 2; dx++) {
+              if (isStrong(runEnd + dx, probeY)) { traceR = runEnd + dx; break; }
+            }
+
+            if (isSoft(traceL, probeY) && isSoft(traceR, probeY)) {
+              const limitY = Math.min(bufH - 1, y + maxEdgeSpanY);
+              let endY = probeY;
+              let miss = 0;
+              for (let yy = probeY; yy <= limitY; yy++) {
+                const lHit = isSoft(traceL, yy) || isSoft(traceL + 1, yy) || isSoft(traceL - 1, yy);
+                const rHit = isSoft(traceR, yy) || isSoft(traceR + 1, yy) || isSoft(traceR - 1, yy);
+                if (lHit && rHit) {
+                  endY = yy;
+                  miss = 0;
+                } else {
+                  miss++;
+                  if (miss > 4) break;
+                }
+              }
+
+              const key = `${Math.round(traceL / 4)}:${Math.round(y / 4)}:${Math.round(traceR / 4)}:${Math.round(endY / 4)}`;
+              if (!seenKeys.has(key) && endY - y >= Math.round(11 * dprY)) {
+                seenKeys.add(key);
+                const hit = validateAndSnap(traceL, y, traceR, endY);
+                if (hit && (!best || hit.score > best.score + 0.08)) {
+                  best = hit;
+                  if (hit.score >= 3.85) return best;
+                }
+              }
+            }
+          }
+        }
+        x = runEnd + stepX;
+      }
+    }
+
+    return best;
+  }
+
+  function detectFromCanvas(surface, options = {}) {
+    const { canvas, canvasRect } = surface;
+    const dprX = canvas.width / canvasRect.width;
+    const dprY = canvas.height / canvasRect.height;
+
+    let ctx;
+    try {
+      ctx = canvas.getContext('2d', { willReadFrequently: true });
+    } catch (_) {
+      return null;
+    }
+    if (!ctx) return null;
+
+    const readSubRect = (cssX, cssY, cssW, cssH, seedCssX, seedCssY) => {
+      const rx = Math.max(0, Math.floor(cssX * dprX));
+      const ry = Math.max(0, Math.floor(cssY * dprY));
+      const rw = Math.min(canvas.width - rx, Math.ceil(cssW * dprX));
+      const rh = Math.min(canvas.height - ry, Math.ceil(cssH * dprY));
+      if (rw < 20 || rh < 20) return null;
+
+      let img;
+      try {
+        img = ctx.getImageData(rx, ry, rw, rh);
+      } catch (_) {
+        if (!canvasBlockedWarned) {
+          canvasBlockedWarned = true;
+          showToast('Canvas read restricted by browser settings', 'warn', 2400);
+        }
+        return null;
+      }
+
+      const sx = typeof seedCssX === 'number' ? (seedCssX * dprX) - rx : undefined;
+      const sy = typeof seedCssY === 'number' ? (seedCssY * dprY) - ry : undefined;
+      const hit = findSelectionRectInBuffer(img.data, rw, rh, dprX, dprY, sx, sy);
+      if (!hit) return null;
+
+      return {
+        left: canvasRect.left + (rx + hit.x1) / dprX,
+        top: canvasRect.top + (ry + hit.y1) / dprY,
+        width: (hit.x2 - hit.x1) / dprX,
+        height: (hit.y2 - hit.y1) / dprY
+      };
+    };
+
+    if (!options.preferFull && options.seed) {
+      const sx = options.seed.x - canvasRect.left;
+      const sy = options.seed.y - canvasRect.top;
+      if (sx >= 0 && sy >= 0 && sx <= canvasRect.width && sy <= canvasRect.height) {
+        const res = readSubRect(sx - 280, sy - 140, 560, 280, sx, sy);
+        if (res) return res;
+      }
+    }
+
+    if (!options.preferFull && lastCellRect) {
+      const lx = lastCellRect.left - canvasRect.left;
+      const ly = lastCellRect.top - canvasRect.top;
+      const padX = Math.max(220, lastCellRect.width * 1.8);
+      const padY = Math.max(120, lastCellRect.height * 2.5);
+      const res = readSubRect(
+        lx - padX,
+        ly - padY,
+        lastCellRect.width + padX * 2,
+        lastCellRect.height + padY * 2
+      );
+      if (res) return res;
+    }
+
+    return readSubRect(0, 0, canvasRect.width, canvasRect.height);
+  }
+
+  function runDetection(options = {}) {
+    if (!isOverlayWanted()) {
+      hideOverlay();
+      return false;
+    }
+
+    const surface = findGridSurface();
+    if (!surface || surface.clipRect.width < 40 || surface.clipRect.height < 40) {
+      return false;
+    }
+
+    syncActiveCellState();
+
+    let rect = detectFromDomBorders(surface.clipRect);
+    if (!rect) {
+      rect = detectFromCanvas(surface, {
+        preferFull: Boolean(options.preferFull),
+        seed: options.seed || lastClickPoint
+      });
+    }
+    if (!rect) {
+      rect = detectFromActiveEditor(surface.clipRect);
+    }
+
+    if (rect) {
+      renderOverlay(rect, surface.clipRect);
+      return true;
+    }
+
+    if (options.hideIfMissing) hideOverlay();
+    return false;
+  }
+
+  function clearDetectTimers() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    for (const id of detectTimerIds) {
+      clearTimeout(id);
+    }
+    detectTimerIds = [];
+  }
+
+  function scheduleDetect(options = {}) {
+    if (!isOverlayWanted()) return;
+    clearDetectTimers();
+
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      const found = runDetection(options);
+      if (options.burst || !found) {
+        detectTimerIds.push(
+          setTimeout(() => runDetection({ ...options, preferFull: !found }), 42),
+          setTimeout(() => runDetection({ ...options, preferFull: true }), 115)
+        );
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Toggle Actions (Focus, Peek, Master, Ruler)
+  // ---------------------------------------------------------------------------
+  function cancelPeekTimer() {
+    if (peekDelayTimer) {
+      clearTimeout(peekDelayTimer);
+      peekDelayTimer = null;
+    }
+  }
+
+  function endPeek() {
+    cancelPeekTimer();
+    if (!isPeeking) return;
+    isPeeking = false;
+    updatePillUI();
+    if (!settings.focusActive) {
+      lastCellRect = null;
+      hideOverlay();
+    }
+  }
+
+  function toggleFocusMode(source = 'shortcut') {
+    if (!settings.extensionEnabled) return;
+    cancelPeekTimer();
+    isPeeking = false;
+
+    const nextActive = !settings.focusActive;
+    const shortcutLabel = Config.formatShortcut(settings.shortcut);
+    persistSettings({ focusActive: nextActive });
+
+    if (nextActive) {
+      const seed = lastClickPoint && Date.now() - lastClickPoint.ts < 30000 ? lastClickPoint : null;
+      const found = runDetection({ preferFull: !seed, seed });
+      scheduleDetect({ preferFull: true, seed, burst: true });
+
+      if (found) {
+        showToast(`Focus Cell ON &nbsp;<kbd>${escapeHtml(shortcutLabel)}</kbd> to exit`, 'on', 1500);
+      } else {
+        showToast(`Focus ON — click any cell to highlight &nbsp;<kbd>${escapeHtml(shortcutLabel)}</kbd>`, 'on', 2000);
+      }
+    } else {
+      lastCellRect = null;
+      hideOverlay();
+      if (source !== 'silent') {
+        showToast('Focus Cell OFF — back to normal', 'off', 1200);
+      }
+    }
+  }
+
+  function setMasterEnabled(nextEnabled) {
+    if (nextEnabled === settings.extensionEnabled) return;
+    cancelPeekTimer();
+    isPeeking = false;
+
+    if (!nextEnabled) {
+      lastCellRect = null;
+      hideOverlay();
+      hideRuler();
+      persistSettings({ extensionEnabled: false, focusActive: false });
+      showToast('SheetFocus completely OFF', 'off', 1300);
+    } else {
+      const shortcutLabel = Config.formatShortcut(settings.shortcut);
+      persistSettings({ extensionEnabled: true });
+      if (settings.rulerEnabled) updateReadingRuler();
+      showToast(`SheetFocus ON — press <kbd>${escapeHtml(shortcutLabel)}</kbd> to focus`, 'on', 1600);
+    }
+  }
+
+  function toggleRuler() {
+    if (!settings.extensionEnabled) return;
+    const next = !settings.rulerEnabled;
+    persistSettings({ rulerEnabled: next });
+    if (next) {
+      updateReadingRuler();
+      showToast('Reading Ruler ON — move cursor to audit rows', 'on', 1400);
+    } else {
+      hideRuler();
+      showToast('Reading Ruler OFF', 'off', 1100);
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Keyboard & Pointer Listeners (Capture phase)
+  // ---------------------------------------------------------------------------
+  window.addEventListener('keydown', (e) => {
+    // Master Toggle OFF => extension, shortcut, peek & ruler are 100% bypassed
+    if (!settings.extensionEnabled) return;
+
+    // 1. Main Focus Toggle Shortcut (default Alt+S)
+    if (Config.matchesShortcut(e, settings.shortcut)) {
+      cancelPeekTimer();
+      e.preventDefault();
+      e.stopPropagation();
+      toggleFocusMode('shortcut');
+      return;
+    }
+
+    // 2. Quick Copy Coordinate (Alt+C)
+    if (settings.quickCopyEnabled && !e.repeat && e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && e.code === 'KeyC') {
+      cancelPeekTimer();
+      e.preventDefault();
+      e.stopPropagation();
+      quickCopyActiveCoordinate();
+      return;
+    }
+
+    // 3. Pin/Unpin Data-Entry Anchor Column (Alt+P)
+    if (settings.anchorEnabled && !e.repeat && e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && e.code === 'KeyP') {
+      cancelPeekTimer();
+      e.preventDefault();
+      e.stopPropagation();
+      setAnchorFromCurrent(true);
+      return;
+    }
+
+    // 4. Peek Mode (Hold-to-Focus)
+    if (settings.peekModeEnabled && !settings.focusActive && Config.isModifierOnlyKey(e.key)) {
+      if (Config.matchesPeekHold(e, settings.peekKey) && !isPeeking && !peekDelayTimer) {
+        // Brief hold threshold avoids flashing during quick Alt+S / Ctrl+C taps
+        const delay = settings.peekKey === 'Alt+Shift' ? 70 : 170;
+        peekDelayTimer = setTimeout(() => {
+          peekDelayTimer = null;
+          if (!settings.extensionEnabled || settings.focusActive) return;
+          isPeeking = true;
+          updatePillUI();
+          const seed = lastClickPoint && Date.now() - lastClickPoint.ts < 30000 ? lastClickPoint : null;
+          runDetection({ preferFull: !seed, seed });
+          scheduleDetect({ preferFull: true, seed, burst: true });
+        }, delay);
+      }
+      return;
+    }
+
+    // Any non-modifier key cancels a pending peek tap so chords stay crisp
+    if (!Config.isModifierOnlyKey(e.key)) {
+      cancelPeekTimer();
+    }
+
+    // 5. Auto-Anchor Tracking: remember last edited column when user types/enters data
+    if (
+      settings.anchorEnabled &&
+      settings.anchorAutoTrack &&
+      (!anchorInfo || !anchorInfo.pinned) &&
+      !e.ctrlKey && !e.altKey && !e.metaKey
+    ) {
+      const isDataKey = (e.key.length === 1 && !Config.isModifierOnlyKey(e.key)) ||
+        e.key === 'Enter' || e.key === 'Backspace' || e.key === 'Delete';
+      if (isDataKey) {
+        const parsed = Config.parseCellAddress(readActiveCellLabel() || lastActiveCellLabel);
+        if (parsed) {
+          anchorInfo = { ...parsed, pinned: false };
+          updatePillUI();
+        }
+      }
+    }
+
+    // 6. Follow navigation keys while Focus/Peek is visible
+    if (isOverlayWanted()) {
+      const navKeys = new Set([
+        'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+        'Tab', 'Enter', 'Home', 'End', 'PageUp', 'PageDown', 'Escape'
+      ]);
+      if (navKeys.has(e.key) || e.ctrlKey || e.metaKey) {
+        scheduleDetect({ preferFull: e.ctrlKey || e.metaKey || e.key === 'Home' || e.key === 'End', burst: true });
+      }
+    }
+  }, true);
+
+  window.addEventListener('keyup', (e) => {
+    if (!settings.extensionEnabled) return;
+    if (peekDelayTimer || isPeeking) {
+      if (!Config.matchesPeekHold(e, settings.peekKey)) {
+        endPeek();
+      }
+    }
+  }, true);
+
+  window.addEventListener('blur', () => {
+    endPeek();
+  });
+
+  window.addEventListener('pointerdown', (e) => {
+    if (e.composedPath && e.composedPath().includes(host)) return;
+    lastClickPoint = { x: e.clientX, y: e.clientY, ts: Date.now() };
+    if (settings.extensionEnabled && isOverlayWanted()) {
+      scheduleDetect({ seed: lastClickPoint, burst: true });
+    }
+  }, true);
+
+  window.addEventListener('pointerup', (e) => {
+    if (e.composedPath && e.composedPath().includes(host)) return;
+    if (settings.extensionEnabled && isOverlayWanted()) {
+      scheduleDetect({ seed: { x: e.clientX, y: e.clientY }, preferFull: false, burst: true });
+    }
+  }, true);
+
+  window.addEventListener('pointermove', (e) => {
+    if (pillDragState) {
+      const dx = e.clientX - pillDragState.startX;
+      const dy = e.clientY - pillDragState.startY;
+      const nextLeft = Math.min(window.innerWidth - pill.offsetWidth - 8, Math.max(8, pillDragState.originLeft + dx));
+      const nextTop = Math.min(window.innerHeight - pill.offsetHeight - 8, Math.max(6, pillDragState.originTop + dy));
+      pill.style.left = `${nextLeft}px`;
+      pill.style.top = `${nextTop}px`;
+      return;
+    }
+
+    if (!settings.extensionEnabled || !settings.rulerEnabled) return;
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    if (rulerRafId) return;
+    rulerRafId = requestAnimationFrame(() => {
+      rulerRafId = null;
+      updateReadingRuler();
+    });
+  }, { capture: true, passive: true });
+
+  window.addEventListener('pointerleave', () => {
+    if (settings.rulerEnabled) hideRuler();
+  });
+
+  window.addEventListener('wheel', () => {
+    if (!settings.extensionEnabled) return;
+    if (settings.rulerEnabled) updateReadingRuler();
+    if (!isOverlayWanted()) return;
+    isScrolling = true;
+    viewport.classList.add('is-scrolling');
+    if (scrollSettleTimer) clearTimeout(scrollSettleTimer);
+    scheduleDetect({ preferFull: false });
+    scrollSettleTimer = setTimeout(() => {
+      isScrolling = false;
+      viewport.classList.remove('is-scrolling');
+      runDetection({ preferFull: true });
+    }, 150);
+  }, { capture: true, passive: true });
+
+  window.addEventListener('scroll', () => {
+    if (!settings.extensionEnabled) return;
+    if (settings.rulerEnabled) updateReadingRuler();
+    if (!isOverlayWanted()) return;
+    isScrolling = true;
+    viewport.classList.add('is-scrolling');
+    if (scrollSettleTimer) clearTimeout(scrollSettleTimer);
+    runDetection({ preferFull: false });
+    scrollSettleTimer = setTimeout(() => {
+      isScrolling = false;
+      viewport.classList.remove('is-scrolling');
+      runDetection({ preferFull: true });
+    }, 140);
+  }, { capture: true, passive: true });
+
+  window.addEventListener('resize', () => {
+    if (!settings.extensionEnabled) return;
+    if (settings.rulerEnabled) updateReadingRuler();
+    if (isOverlayWanted()) scheduleDetect({ preferFull: true, burst: true });
+  }, { passive: true });
+
+  // Pill controls
+  focusBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleFocusMode('pill');
+  });
+
+  metaBadge.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!settings.extensionEnabled) return;
+    if (settings.showCellBadge && lastActiveCellLabel && settings.quickCopyEnabled) {
+      quickCopyActiveCoordinate();
+    } else {
+      toggleFocusMode('pill');
+    }
+  });
+
+  anchorChip.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (anchorInfo) jumpToCellAddress(anchorInfo.cell);
+  });
+
+  rulerBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleRuler();
+  });
+
+  pinBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setAnchorFromCurrent(true);
+  });
+
+  masterSwitch.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setMasterEnabled(!settings.extensionEnabled);
+  });
+
+  // Draggable pill
+  grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = pill.getBoundingClientRect();
+    pillDragState = {
+      startX: e.clientX,
+      startY: e.clientY,
+      originLeft: rect.left,
+      originTop: rect.top
+    };
+    pill.classList.add('is-dragging');
+    pill.style.transform = 'none';
+    pill.style.left = `${rect.left}px`;
+    pill.style.top = `${rect.top}px`;
+    grip.setPointerCapture?.(e.pointerId);
+  });
+
+  window.addEventListener('pointerup', () => {
+    if (!pillDragState) return;
+    pillDragState = null;
+    pill.classList.remove('is-dragging');
+  }, true);
+
+  // ---------------------------------------------------------------------------
+  // Storage & Runtime Message Sync
+  // ---------------------------------------------------------------------------
+  function applyIncomingSettings(raw, notify = false) {
+    const prevEnabled = settings.extensionEnabled;
+    const prevActive = settings.focusActive;
+    settings = Config.sanitizeSettings(raw);
+
+    if (!settings.extensionEnabled) {
+      settings.focusActive = false;
+      isPeeking = false;
+      cancelPeekTimer();
+    }
+
+    if (!settings.anchorEnabled) {
+      isDrifted = false;
+    }
+
+    updatePillUI();
+
+    if (!settings.extensionEnabled || !settings.rulerEnabled) {
+      hideRuler();
+    } else {
+      updateReadingRuler();
+    }
+
+    if (!isOverlayWanted()) {
+      lastCellRect = null;
+      hideOverlay();
+      if (notify && prevEnabled && !settings.extensionEnabled) {
+        showToast('SheetFocus completely OFF', 'off', 1200);
+      } else if (notify && prevActive && !settings.focusActive) {
+        showToast('Focus Cell OFF', 'off', 1100);
+      }
+    } else {
+      scheduleDetect({ preferFull: true, burst: true });
+      if (notify && !prevActive && settings.focusActive) {
+        const s = Config.formatShortcut(settings.shortcut);
+        showToast(`Focus Cell ON &nbsp;<kbd>${escapeHtml(s)}</kbd> to exit`, 'on', 1400);
+      }
+    }
+  }
+
+  STORAGE_AREA.get(null, (data) => {
+    const merged = data && Object.keys(data).length
+      ? { ...Config.DEFAULT_SETTINGS, ...data }
+      : Config.DEFAULT_SETTINGS;
+    applyIncomingSettings(merged, false);
+    syncNameBoxObserver();
+    setTimeout(syncNameBoxObserver, 1800);
+  });
+
+  chrome.storage.onChanged.addListener((_changes, areaName) => {
+    if (areaName !== 'sync' && areaName !== 'local') return;
+    STORAGE_AREA.get(null, (data) => {
+      applyIncomingSettings({ ...Config.DEFAULT_SETTINGS, ...(data || {}) }, true);
+    });
+  });
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!message || !message.type) return false;
+    if (message.type === 'SHEETFOCUS_PING') {
+      sendResponse({
+        ok: true,
+        extensionEnabled: settings.extensionEnabled,
+        focusActive: settings.focusActive,
+        rulerEnabled: settings.rulerEnabled,
+        activeCell: lastActiveCellLabel,
+        anchor: anchorInfo
+      });
+      return false;
+    }
+    if (message.type === 'SHEETFOCUS_TOGGLE_FOCUS') {
+      toggleFocusMode('popup');
+      sendResponse({ ok: true, focusActive: settings.focusActive });
+      return false;
+    }
+    if (message.type === 'SHEETFOCUS_SET_MASTER') {
+      setMasterEnabled(Boolean(message.enabled));
+      sendResponse({ ok: true, extensionEnabled: settings.extensionEnabled });
+      return false;
+    }
+    if (message.type === 'SHEETFOCUS_CLEAR_ANCHOR') {
+      anchorInfo = null;
+      updatePillUI();
+      showToast('Column Anchor cleared', 'off', 1100);
+      sendResponse({ ok: true });
+      return false;
+    }
+    return false;
+  });
+})();
