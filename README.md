@@ -2,7 +2,11 @@
 
 A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's **Focus Cell** and smart data-entry guides to Google Sheets **without modifying your data, formulas, cell colors, or edit history**.
 
-## Features (v1.2.0)
+## Features (v1.3.0)
+- **Smart Data Validation Toast (Local Check):**
+  - Set rules per column (e.g. `Col A · Number · 10 digits`, `Col B · Phone · 10 digits`, `Text Only`, `Email`, `No Blank`, `No Duplicate`).
+  - Flags alphabets, extra/missing digits, wrong formats, accidental blanks, and session duplicates with a small non-blocking warning pop-up — **zero changes to sheet data**.
+- **Compact / Minimal Pill Mode:** Collapse the floating pill into a tiny draggable status bubble with one click (or toggle in **Settings**). Click the bubble anytime to expand back.
 - **Auto Color Cell (Complete Row / Column / Both):** Always-on translucent highlight mode independent of Focus toggle. Choose **Complete Row**, **Complete Column**, or **Both** plus presets or a custom color picker.
 - **Required Columns Gate (Guided Manual Data Entry):**
   - Configure 1, 2, or more required columns with optional titles (e.g. `A:Name, B:Phone` or `A, D`).

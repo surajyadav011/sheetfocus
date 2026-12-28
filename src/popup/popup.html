@@ -181,6 +181,44 @@
           </div>
         </div>
 
+        <!-- Smart Data Validation (Local Check) -->
+        <div class="section card-box card-val">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Smart Data Validation <span class="mini-tag mini-tag-rose">NEW</span></div>
+              <div class="setting-desc">Soft pop-up warning for wrong digits, text or duplicates</div>
+            </div>
+            <label class="switch-wrap">
+              <input type="checkbox" id="toggleValidation" />
+              <span class="switch"></span>
+            </label>
+          </div>
+
+          <div class="sub-sliders" id="validationControls">
+            <div class="val-builder">
+              <input type="text" id="valColInput" class="text-input val-col-input" placeholder="A" maxlength="3" aria-label="Column letter" />
+              <select id="valTypeSelect" class="text-input val-type-select" aria-label="Validation rule type">
+                <option value="number">Number</option>
+                <option value="phone" selected>Phone</option>
+                <option value="text">Text Only</option>
+                <option value="email">Email</option>
+                <option value="notEmpty">No Blank</option>
+                <option value="unique">No Duplicate</option>
+              </select>
+              <input type="number" id="valDigitsInput" class="text-input val-digits-input" min="1" max="30" placeholder="Digits" value="10" aria-label="Exact digits" />
+            </div>
+            <div class="val-builder-row2">
+              <input type="text" id="valLabelInput" class="text-input" placeholder="Optional title (e.g. Mobile, Amount)" maxlength="24" />
+              <button type="button" class="mini-action-btn val-add-btn" id="valAddRuleBtn">+ Add</button>
+            </div>
+            <div class="val-rules-list" id="valRulesList"></div>
+            <div class="req-actions">
+              <span class="val-feedback" id="valFeedback">Zero impact on sheet data — local warnings only.</span>
+              <button type="button" class="link-btn" id="valClearDupesBtn">Clear Dupes</button>
+            </div>
+          </div>
+        </div>
+
         <!-- Required Columns Gate -->
         <div class="section card-box">
           <div class="setting-row">
@@ -402,6 +440,17 @@
 
           <div class="setting-row">
             <div class="setting-info">
+              <div class="setting-title">Compact / Minimal Pill Mode</div>
+              <div class="setting-desc">Collapse pill into a tiny draggable icon bubble</div>
+            </div>
+            <label class="switch-wrap">
+              <input type="checkbox" id="toggleCompactPill" />
+              <span class="switch"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
               <div class="setting-title">Show Active Cell Badge</div>
               <div class="setting-desc">Display cell coordinate (e.g. C14) on pill</div>
             </div>
@@ -434,7 +483,7 @@
         </svg>
         Zero impact on sheet data &amp; colors
       </span>
-      <span class="version">v1.2.1</span>
+      <span class="version">v1.3.0</span>
     </footer>
   </div>
 

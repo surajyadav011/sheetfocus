@@ -35,6 +35,13 @@
   let gateTimer = null;
   let formulaSyncTimer = null;
 
+  // Smart Data Validation state (local session cache — zero sheet mutation)
+  const seenValuesByCol = new Map(); // col -> Map(normalizedVal -> firstCell)
+  let validationDebounceTimer = null;
+  let valPopupTimer = null;
+  let lastValidationIssueKey = '';
+  let bubblePointerDownPos = null;
+
   // Timers & observers
   let detectTimerIds = [];
   let rafId = null;
@@ -625,6 +632,188 @@
       font-weight: 600;
       color: #e2e8f0;
     }
+
+    /* Compact / Minimal Pill Bubble Mode */
+    .sf-collapse-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: rgba(148, 163, 184, 0.72);
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+      transition: background-color 150ms ease, color 150ms ease, transform 140ms ease;
+    }
+
+    .sf-collapse-btn:hover {
+      background: rgba(255, 255, 255, 0.10);
+      color: #f8fafc;
+    }
+
+    .sf-bubble-btn {
+      display: none;
+      appearance: none;
+      border: 0;
+      background: transparent;
+      width: 100%;
+      height: 100%;
+      padding: 0;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      border-radius: 50%;
+    }
+
+    .sf-pill.is-compact {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      gap: 0;
+      justify-content: center;
+      border-radius: 50%;
+      cursor: grab;
+    }
+
+    .sf-pill.is-compact .sf-drag-grip,
+    .sf-pill.is-compact .sf-focus-btn,
+    .sf-pill.is-compact .sf-tools-group,
+    .sf-pill.is-compact .sf-divider,
+    .sf-pill.is-compact .sf-switch,
+    .sf-pill.is-compact .sf-collapse-btn {
+      display: none !important;
+    }
+
+    .sf-pill.is-compact .sf-bubble-btn {
+      display: inline-flex;
+    }
+
+    .sf-pill.is-compact.has-val-alert {
+      border-color: rgba(244, 63, 94, 0.75);
+      box-shadow: 0 8px 24px rgba(2, 6, 23, 0.42), 0 0 0 2px rgba(244, 63, 94, 0.28);
+    }
+
+    .sf-pill.is-compact.has-val-alert .sf-dot {
+      background: #f43f5e !important;
+      box-shadow: 0 0 10px rgba(244, 63, 94, 0.85) !important;
+    }
+
+    /* Smart Data Validation Small Warning Pop-up */
+    .sf-val-popup {
+      position: fixed;
+      right: 20px;
+      bottom: 48px;
+      max-width: 300px;
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 10px 11px 10px 11px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.96);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(244, 63, 94, 0.52);
+      box-shadow:
+        0 14px 36px rgba(2, 6, 23, 0.48),
+        0 0 0 1px rgba(244, 63, 94, 0.16);
+      color: #f8fafc;
+      font-size: 11.5px;
+      line-height: 1.35;
+      pointer-events: auto;
+      opacity: 0;
+      transform: translateY(10px) scale(0.96);
+      transition:
+        opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 210ms cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 6;
+    }
+
+    .sf-val-popup[hidden] {
+      display: none !important;
+    }
+
+    .sf-val-popup.is-visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    .sf-val-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      background: rgba(244, 63, 94, 0.18);
+      border: 1px solid rgba(244, 63, 94, 0.42);
+      color: #fda4af;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .sf-val-body {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .sf-val-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 2px;
+    }
+
+    .sf-val-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #fecdd3;
+      letter-spacing: -0.01em;
+    }
+
+    .sf-val-cell {
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(244, 63, 94, 0.22);
+      border: 1px solid rgba(244, 63, 94, 0.38);
+      color: #fff1f2;
+      font-size: 9.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sf-val-msg {
+      color: #e2e8f0;
+      font-size: 11px;
+      word-break: break-word;
+    }
+
+    .sf-val-close {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: rgba(148, 163, 184, 0.72);
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+      font-size: 14px;
+      line-height: 1;
+    }
+
+    .sf-val-close:hover {
+      background: rgba(255, 255, 255, 0.10);
+      color: #f8fafc;
+    }
   `;
 
   const styleEl = document.createElement('style');
@@ -737,7 +926,24 @@
   masterSwitch.setAttribute('aria-checked', 'true');
   masterSwitch.title = 'Master On/Off — completely disables extension & shortcuts when off';
 
-  pill.append(grip, focusBtn, toolsGroup, divider, masterSwitch);
+  const collapseBtn = document.createElement('button');
+  collapseBtn.type = 'button';
+  collapseBtn.className = 'sf-collapse-btn';
+  collapseBtn.title = 'Collapse to compact bubble';
+  collapseBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/>
+    <line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>
+  </svg>`;
+
+  const bubbleBtn = document.createElement('button');
+  bubbleBtn.type = 'button';
+  bubbleBtn.className = 'sf-bubble-btn';
+  bubbleBtn.title = 'SheetFocus — click to expand (drag to move)';
+  const bubbleDot = document.createElement('span');
+  bubbleDot.className = 'sf-dot';
+  bubbleBtn.appendChild(bubbleDot);
+
+  pill.append(grip, focusBtn, toolsGroup, divider, masterSwitch, collapseBtn, bubbleBtn);
 
   // Toast HUD
   const toast = document.createElement('div');
@@ -747,7 +953,45 @@
   const toastText = document.createElement('span');
   toast.append(toastDot, toastText);
 
-  shadow.append(viewport, rulerViewport, pill, toast);
+  // Smart Data Validation Pop-up Card
+  const valPopup = document.createElement('div');
+  valPopup.className = 'sf-val-popup';
+  valPopup.setAttribute('role', 'alert');
+  valPopup.hidden = true;
+
+  const valIcon = document.createElement('span');
+  valIcon.className = 'sf-val-icon';
+  valIcon.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+    <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+  </svg>`;
+
+  const valBody = document.createElement('div');
+  valBody.className = 'sf-val-body';
+  const valHead = document.createElement('div');
+  valHead.className = 'sf-val-head';
+  const valTitle = document.createElement('span');
+  valTitle.className = 'sf-val-title';
+  const valCellBadge = document.createElement('span');
+  valCellBadge.className = 'sf-val-cell';
+  valHead.append(valTitle, valCellBadge);
+  const valMsg = document.createElement('div');
+  valMsg.className = 'sf-val-msg';
+  valBody.append(valHead, valMsg);
+
+  const valCloseBtn = document.createElement('button');
+  valCloseBtn.type = 'button';
+  valCloseBtn.className = 'sf-val-close';
+  valCloseBtn.title = 'Dismiss warning';
+  valCloseBtn.textContent = '×';
+  valCloseBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    hideValidationPopup();
+  });
+
+  valPopup.append(valIcon, valBody, valCloseBtn);
+
+  shadow.append(viewport, rulerViewport, pill, toast, valPopup);
   (document.documentElement || document.body).appendChild(host);
 
   function createDiv(cls) {
@@ -987,8 +1231,13 @@
     const showPill = Boolean(settings.showFloatingPill);
     const active = isOverlayWanted();
 
-    pill.classList.toggle('is-hidden', !showPill);
+    const pillVisible = Boolean(settings.showFloatingPill);
+    pill.classList.toggle('is-hidden', !pillVisible);
+    pill.classList.toggle('is-compact', Boolean(settings.compactPill));
     masterSwitch.setAttribute('aria-checked', settings.extensionEnabled ? 'true' : 'false');
+    bubbleBtn.title = settings.extensionEnabled
+      ? `SheetFocus (${active ? 'ON' : 'Ready'})${lastActiveCellLabel ? ` · ${lastActiveCellLabel}` : ''} — click to expand`
+      : 'SheetFocus (OFF) — click to expand';
 
     if (!settings.extensionEnabled) {
       pill.classList.add('is-disabled');
@@ -1184,6 +1433,119 @@
     if (pinned) {
       showToast(`Pinned entry column <strong>Col ${escapeHtml(parsed.col)}</strong> (${escapeHtml(parsed.cell)})`, 'on', 1500);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Smart Data Validation Engine (Local Check — zero sheet data mutation)
+  // ---------------------------------------------------------------------------
+  function getSeenMapForCol(col) {
+    let map = seenValuesByCol.get(col);
+    if (!map) {
+      map = new Map();
+      seenValuesByCol.set(col, map);
+    }
+    return map;
+  }
+
+  function recordSeenValue(col, cell, rawValue) {
+    const val = cleanCellText(rawValue);
+    if (!val) return;
+    const map = getSeenMapForCol(col);
+    const key = val.toLowerCase();
+    if (!map.has(key)) {
+      if (map.size > 1000) {
+        const oldest = map.keys().next().value;
+        map.delete(oldest);
+      }
+      map.set(key, cell);
+    }
+  }
+
+  function showValidationPopup(cellAddr, result, duration = 3600) {
+    if (!settings.extensionEnabled || !settings.validationEnabled || !result || result.ok) return;
+    const issueKey = `${cellAddr}:${result.code}:${result.message}`;
+    lastValidationIssueKey = issueKey;
+
+    if (valPopupTimer) clearTimeout(valPopupTimer);
+    valTitle.textContent = result.title || 'Check Value';
+    valCellBadge.textContent = cellAddr || '';
+    valCellBadge.style.display = cellAddr ? 'inline-flex' : 'none';
+    valMsg.textContent = result.message || '';
+    valPopup.hidden = false;
+    valPopup.style.display = 'flex';
+    // Force reflow for crisp pop-in transition
+    void valPopup.offsetWidth;
+    valPopup.classList.add('is-visible');
+    pill.classList.add('has-val-alert');
+
+    valPopupTimer = setTimeout(() => {
+      hideValidationPopup();
+    }, duration);
+  }
+
+  function hideValidationPopup() {
+    if (valPopupTimer) {
+      clearTimeout(valPopupTimer);
+      valPopupTimer = null;
+    }
+    lastValidationIssueKey = '';
+    valPopup.classList.remove('is-visible');
+    valPopup.hidden = true;
+    valPopup.style.display = 'none';
+    pill.classList.remove('has-val-alert');
+  }
+
+  function validateCellAgainstRules(parsed, rawValue, options = {}) {
+    if (!settings.extensionEnabled || !settings.validationEnabled || !parsed) return;
+    const rules = Array.isArray(settings.validationRules) ? settings.validationRules : [];
+    const matching = rules.filter((r) => r && r.col === parsed.col);
+    if (!matching.length) return;
+
+    const cleanVal = cleanCellText(rawValue);
+    let firstFailure = null;
+
+    for (const rule of matching) {
+      const seenMap = rule.type === 'unique' ? getSeenMapForCol(parsed.col) : undefined;
+      const res = Config.validateCellValue(cleanVal, rule, { seenMap, cell: parsed.cell });
+      if (!res.ok) {
+        firstFailure = res;
+        break;
+      }
+    }
+
+    if (firstFailure) {
+      if (options.live) {
+        // Avoid spamming blank/too_short while user is actively mid-typing digits
+        if (firstFailure.code === 'too_short' || firstFailure.code === 'blank') return;
+        const key = `${parsed.cell}:${firstFailure.code}:${firstFailure.message}`;
+        if (key === lastValidationIssueKey) return;
+      }
+      showValidationPopup(parsed.cell, firstFailure, options.live ? 2600 : 3800);
+    } else {
+      // Valid value: record for duplicate tracking on commit & clear warning popup!
+      if (!options.live && cleanVal) {
+        recordSeenValue(parsed.col, parsed.cell, cleanVal);
+      }
+      if (lastValidationIssueKey.startsWith(`${parsed.cell}:`)) {
+        hideValidationPopup();
+      }
+    }
+  }
+
+  function scheduleLiveValidation() {
+    if (!settings.extensionEnabled || !settings.validationEnabled) return;
+    if (validationDebounceTimer) clearTimeout(validationDebounceTimer);
+    validationDebounceTimer = setTimeout(() => {
+      validationDebounceTimer = null;
+      const parsed = Config.parseCellAddress(readActiveCellLabel() || lastActiveCellLabel);
+      if (!parsed) return;
+      const editor = document.querySelector('#waffle-rich-text-editor');
+      if (!editor) return;
+      const focused = document.activeElement === editor || editor.contains(document.activeElement);
+      if (!focused) return;
+      const liveVal = cleanCellText(editor.textContent);
+      validateCellAgainstRules(parsed, liveVal, { live: true });
+    }, 220);
   }
 
   // ---------------------------------------------------------------------------
@@ -1880,6 +2242,7 @@
       lastCellRect = null;
       hideOverlay();
       hideRuler({ clearPointer: true });
+      hideValidationPopup();
       persistSettings({ extensionEnabled: false, focusActive: false });
       showToast('SheetFocus completely OFF', 'off', 1300);
     } else {
@@ -1992,7 +2355,20 @@
       cancelPeekTimer();
     }
 
-    // 6. Required Columns Gate check (captures live value before Sheets commits on Enter/Tab!)
+    // 6. Smart Data Validation on commit (captures value right before Enter/Tab/Arrow moves cell!)
+    if (
+      settings.validationEnabled &&
+      !e.ctrlKey && !e.altKey && !e.metaKey &&
+      (e.key === 'Enter' || e.key === 'Tab' || e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+    ) {
+      const current = Config.parseCellAddress(readActiveCellLabel() || lastActiveCellLabel);
+      if (current) {
+        const liveVal = readActiveCellValue();
+        validateCellAgainstRules(current, liveVal, { live: false });
+      }
+    }
+
+    // 6b. Required Columns Gate check (captures live value before Sheets commits on Enter/Tab!)
     if (
       settings.requiredColsEnabled &&
       !gateJumping &&
@@ -2055,6 +2431,10 @@
       if (!Config.matchesPeekHold(e, settings.peekKey)) {
         endPeek();
       }
+    }
+    if (settings.validationEnabled && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      const isEditKey = e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete';
+      if (isEditKey) scheduleLiveValidation();
     }
   }, true);
 
@@ -2206,6 +2586,45 @@
     setMasterEnabled(!settings.extensionEnabled);
   });
 
+  function setCompactPill(nextCompact, persist = true) {
+    const val = Boolean(nextCompact);
+    settings = Config.sanitizeSettings({ ...settings, compactPill: val });
+    updatePillUI();
+    if (persist) persistSettings({ compactPill: val });
+  }
+
+  collapseBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setCompactPill(true, true);
+    showToast('Compact bubble ON — click bubble to expand', 'on', 1250);
+  });
+
+  bubbleBtn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    bubblePointerDownPos = { x: e.clientX, y: e.clientY };
+    const rect = pill.getBoundingClientRect();
+    pillDragState = {
+      startX: e.clientX,
+      startY: e.clientY,
+      originLeft: rect.left,
+      originTop: rect.top
+    };
+    pill.classList.add('is-dragging');
+    pill.style.transform = 'none';
+    pill.style.left = `${rect.left}px`;
+    pill.style.top = `${rect.top}px`;
+  });
+
+  bubbleBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (bubblePointerDownPos) {
+      const dist = Math.hypot(e.clientX - bubblePointerDownPos.x, e.clientY - bubblePointerDownPos.y);
+      bubblePointerDownPos = null;
+      if (dist > 6) return; // Was a drag, not a click
+    }
+    setCompactPill(false, true);
+  });
+
   grip.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -2243,6 +2662,11 @@
       settings.focusActive = false;
       isPeeking = false;
       cancelPeekTimer();
+      hideValidationPopup();
+    }
+
+    if (!settings.validationEnabled) {
+      hideValidationPopup();
     }
 
     if (!settings.anchorEnabled) {
@@ -2336,6 +2760,18 @@
     if (message.type === 'SHEETFOCUS_SET_RULER') {
       setRulerEnabled(Boolean(message.enabled), { persist: false, notify: true });
       sendResponse({ ok: true, rulerEnabled: settings.rulerEnabled });
+      return false;
+    }
+    if (message.type === 'SHEETFOCUS_SET_COMPACT') {
+      setCompactPill(Boolean(message.compact), false);
+      sendResponse({ ok: true, compactPill: settings.compactPill });
+      return false;
+    }
+    if (message.type === 'SHEETFOCUS_CLEAR_VALIDATION_CACHE') {
+      seenValuesByCol.clear();
+      hideValidationPopup();
+      showToast('Duplicate memory cleared', 'off', 1100);
+      sendResponse({ ok: true });
       return false;
     }
     if (message.type === 'SHEETFOCUS_CLEAR_ANCHOR') {

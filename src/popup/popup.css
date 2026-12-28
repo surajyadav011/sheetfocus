@@ -828,6 +828,129 @@ input:checked + .switch-sm::after {
   color: #bfdbfe;
 }
 
+.mini-tag-rose {
+  background: rgba(244, 63, 94, 0.20);
+  border-color: rgba(244, 63, 94, 0.48);
+  color: #fecdd3;
+}
+
+.card-val {
+  border-color: rgba(244, 63, 94, 0.24);
+  background: linear-gradient(135deg, rgba(136, 19, 55, 0.14), rgba(17, 24, 39, 0.9));
+}
+
+.val-builder {
+  display: grid;
+  grid-template-columns: 44px 1fr 64px;
+  gap: 6px;
+}
+
+.val-builder-row2 {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+
+.val-col-input {
+  text-transform: uppercase;
+  text-align: center;
+  font-weight: 700;
+  padding: 0 4px;
+}
+
+.val-type-select {
+  padding: 0 6px;
+  cursor: pointer;
+}
+
+.val-type-select option {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.val-digits-input {
+  text-align: center;
+  padding: 0 4px;
+}
+
+.val-digits-input:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.val-add-btn {
+  background: rgba(244, 63, 94, 0.20);
+  border-color: rgba(244, 63, 94, 0.45);
+  color: #ffe4e6;
+  padding: 0 11px;
+  height: 30px;
+}
+
+.val-add-btn:hover {
+  background: rgba(244, 63, 94, 0.32);
+  border-color: rgba(244, 63, 94, 0.72);
+}
+
+.val-rules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.val-rule-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 10.5px;
+  color: #e2e8f0;
+}
+
+.val-rule-del {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  cursor: pointer;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.val-rule-del:hover {
+  background: rgba(244, 63, 94, 0.2);
+  color: #fda4af;
+}
+
+.val-empty {
+  font-size: 10px;
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.val-feedback {
+  font-size: 9.8px;
+  color: var(--text-dim);
+}
+
+.val-feedback.is-error {
+  color: #fb7185;
+}
+
+.val-feedback.is-ok {
+  color: #34d399;
+}
+
 .card-featured {
   border-color: rgba(59, 130, 246, 0.28);
   background: linear-gradient(135deg, rgba(30, 58, 138, 0.18), rgba(17, 24, 39, 0.9));

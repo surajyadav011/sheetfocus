@@ -50,6 +50,17 @@
   const autoColorDots = Array.from(document.querySelectorAll('.auto-dot'));
   const autoColorCustomInput = document.getElementById('autoColorCustomInput');
 
+  const toggleValidation = document.getElementById('toggleValidation');
+  const validationControls = document.getElementById('validationControls');
+  const valColInput = document.getElementById('valColInput');
+  const valTypeSelect = document.getElementById('valTypeSelect');
+  const valDigitsInput = document.getElementById('valDigitsInput');
+  const valLabelInput = document.getElementById('valLabelInput');
+  const valAddRuleBtn = document.getElementById('valAddRuleBtn');
+  const valRulesList = document.getElementById('valRulesList');
+  const valFeedback = document.getElementById('valFeedback');
+  const valClearDupesBtn = document.getElementById('valClearDupesBtn');
+
   const toggleReqCols = document.getElementById('toggleReqCols');
   const reqColsControls = document.getElementById('reqColsControls');
   const reqColsInput = document.getElementById('reqColsInput');
@@ -97,6 +108,7 @@
 
   const toggleSmooth = document.getElementById('toggleSmooth');
   const togglePill = document.getElementById('togglePill');
+  const toggleCompactPill = document.getElementById('toggleCompactPill');
   const toggleCellBadge = document.getElementById('toggleCellBadge');
   const toggleToasts = document.getElementById('toggleToasts');
 
@@ -242,6 +254,54 @@
   // ---------------------------------------------------------------------------
   // Render UI
   // ---------------------------------------------------------------------------
+  function syncValDigitsField() {
+    const type = valTypeSelect.value;
+    const needsDigits = type === 'number' || type === 'phone';
+    valDigitsInput.disabled = !needsDigits;
+    if (!needsDigits) {
+      valDigitsInput.value = '';
+      valDigitsInput.placeholder = '—';
+    } else if (type === 'phone') {
+      valDigitsInput.placeholder = '10';
+      if (!valDigitsInput.value) valDigitsInput.value = '10';
+    } else {
+      valDigitsInput.placeholder = 'Any';
+    }
+  }
+
+  function renderValidationRules() {
+    const rules = Array.isArray(settings.validationRules) ? settings.validationRules : [];
+    valRulesList.innerHTML = '';
+    if (!rules.length) {
+      const empty = document.createElement('div');
+      empty.className = 'val-empty';
+      empty.textContent = 'No rules yet — add one above (e.g. A · Phone · 10 digits).';
+      valRulesList.appendChild(empty);
+      return;
+    }
+
+    for (const rule of rules) {
+      const row = document.createElement('div');
+      row.className = 'val-rule-item';
+
+      const text = document.createElement('span');
+      text.textContent = Config.describeValidationRule(rule);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'val-rule-del';
+      delBtn.title = 'Remove rule';
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', () => {
+        const nextRules = rules.filter((r) => r.id !== rule.id);
+        savePatch({ validationRules: nextRules });
+      });
+
+      row.append(text, delBtn);
+      valRulesList.appendChild(row);
+    }
+  }
+
   function renderReqPreviewChips() {
     const list = Config.parseRequiredColumns(settings.requiredColsSpec);
     reqParsedPreview.innerHTML = '';
@@ -332,6 +392,11 @@
     autoColorDots.forEach((b) => b.classList.toggle('is-selected', b.dataset.color.toLowerCase() === lowerAutoHex));
     autoColorCustomInput.value = settings.autoColorHex || '#3b82f6';
 
+    toggleValidation.checked = settings.validationEnabled;
+    validationControls.classList.toggle('is-disabled', !settings.validationEnabled);
+    syncValDigitsField();
+    renderValidationRules();
+
     toggleReqCols.checked = settings.requiredColsEnabled;
     reqColsControls.classList.toggle('is-disabled', !settings.requiredColsEnabled);
     if (document.activeElement !== reqColsInput) {
@@ -381,6 +446,7 @@
 
     toggleSmooth.checked = settings.smoothAnimation;
     togglePill.checked = settings.showFloatingPill;
+    toggleCompactPill.checked = settings.compactPill;
     toggleCellBadge.checked = settings.showCellBadge;
     toggleToasts.checked = settings.showToasts;
 
@@ -471,6 +537,47 @@
     if (/^#[0-9a-fA-F]{6}$/.test(autoColorCustomInput.value)) savePatch({ autoColorHex: autoColorCustomInput.value });
   });
 
+  toggleValidation.addEventListener('change', () => savePatch({ validationEnabled: toggleValidation.checked }));
+  valTypeSelect.addEventListener('change', syncValDigitsField);
+  valAddRuleBtn.addEventListener('click', () => {
+    const col = valColInput.value.trim().toUpperCase();
+    if (!/^[A-Z]{1,3}$/.test(col)) {
+      valFeedback.className = 'val-feedback is-error';
+      valFeedback.textContent = 'Enter a valid column letter (e.g. A, B, AA).';
+      valColInput.focus();
+      return;
+    }
+    const type = valTypeSelect.value;
+    const rawDigits = Number(valDigitsInput.value);
+    const digits = (type === 'number' || type === 'phone') && Number.isFinite(rawDigits) && rawDigits > 0
+      ? Math.min(30, Math.round(rawDigits))
+      : (type === 'phone' ? 10 : 0);
+
+    const rule = Config.sanitizeValidationRule({
+      id: `vr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      col,
+      type,
+      digits,
+      allowBlank: type !== 'notEmpty',
+      label: valLabelInput.value.trim()
+    });
+    if (!rule) return;
+
+    const existing = Array.isArray(settings.validationRules) ? settings.validationRules : [];
+    // Replace rule if same column + same type already exists
+    const filtered = existing.filter((r) => !(r.col === rule.col && r.type === rule.type));
+    savePatch({
+      validationEnabled: true,
+      validationRules: [...filtered, rule]
+    });
+
+    valColInput.value = '';
+    valLabelInput.value = '';
+    valFeedback.className = 'val-feedback is-ok';
+    valFeedback.textContent = `Added: ${Config.describeValidationRule(rule)}`;
+  });
+  valClearDupesBtn.addEventListener('click', () => sendToActiveSheet('SHEETFOCUS_CLEAR_VALIDATION_CACHE'));
+
   toggleReqCols.addEventListener('change', () => savePatch({ requiredColsEnabled: toggleReqCols.checked }));
   reqColsInput.addEventListener('input', () => savePatch({ requiredColsSpec: reqColsInput.value }));
   resetReqProgressBtn.addEventListener('click', () => sendToActiveSheet('SHEETFOCUS_CLEAR_REQUIRED_PROGRESS'));
@@ -504,6 +611,11 @@
   thicknessBtns.forEach((btn) => btn.addEventListener('click', () => savePatch({ borderThickness: Number(btn.dataset.width) })));
   toggleSmooth.addEventListener('change', () => savePatch({ smoothAnimation: toggleSmooth.checked }));
   togglePill.addEventListener('change', () => savePatch({ showFloatingPill: togglePill.checked }));
+  toggleCompactPill.addEventListener('change', () => {
+    const compact = toggleCompactPill.checked;
+    savePatch({ compactPill: compact });
+    sendToActiveSheet('SHEETFOCUS_SET_COMPACT', { compact });
+  });
   toggleCellBadge.addEventListener('change', () => savePatch({ showCellBadge: toggleCellBadge.checked }));
   toggleToasts.addEventListener('change', () => savePatch({ showToasts: toggleToasts.checked }));
 

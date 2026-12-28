@@ -110,4 +110,48 @@ assert.equal(cleaned.rulerEnabled, true);
 // Color helper
 assert.equal(C.hexToRgba('#10b981', 0.2), 'rgba(16, 185, 129, 0.2)');
 
+// Smart Data Validation tests
+const numRule10 = C.sanitizeValidationRule({ col: 'a', type: 'number', digits: 10, label: 'ID' });
+assert.equal(numRule10.col, 'A');
+assert.equal(C.validateCellValue('9876543210', numRule10).ok, true);
+assert.equal(C.validateCellValue('98765432101', numRule10).code, 'too_long');
+assert.equal(C.validateCellValue('987654321', numRule10).code, 'too_short');
+assert.equal(C.validateCellValue('98765a3210', numRule10).code, 'non_digit');
+
+const numAny = C.sanitizeValidationRule({ col: 'C', type: 'number', digits: 0, label: 'Amount' });
+assert.equal(C.validateCellValue('1,250.50', numAny).ok, true);
+assert.equal(C.validateCellValue('Rs100', numAny).code, 'not_number');
+
+const phoneRule = C.sanitizeValidationRule({ col: 'B', type: 'phone', digits: 10, label: 'Phone' });
+assert.equal(C.validateCellValue('98765 43210', phoneRule).ok, true);
+assert.equal(C.validateCellValue('987654321a', phoneRule).code, 'non_digit');
+assert.equal(C.validateCellValue('98765432101', phoneRule).code, 'too_long');
+assert.equal(C.validateCellValue('98765', phoneRule).code, 'too_short');
+
+const textRule = C.sanitizeValidationRule({ col: 'D', type: 'text', label: 'Name' });
+assert.equal(C.validateCellValue('Suraj Yadav', textRule).ok, true);
+assert.equal(C.validateCellValue('Suraj1', textRule).code, 'digit_in_text');
+
+const emailRule = C.sanitizeValidationRule({ col: 'E', type: 'email' });
+assert.equal(C.validateCellValue('user@example.com', emailRule).ok, true);
+assert.equal(C.validateCellValue('not-an-email', emailRule).code, 'bad_email');
+
+const blankRule = C.sanitizeValidationRule({ col: 'F', type: 'notEmpty', label: 'Status' });
+assert.equal(C.validateCellValue('   ', blankRule).code, 'blank');
+assert.equal(C.validateCellValue('Done', blankRule).ok, true);
+
+const uniqueRule = C.sanitizeValidationRule({ col: 'A', type: 'unique', label: 'Order ID' });
+const seen = new Map([['ord-1', 'A2']]);
+assert.equal(C.validateCellValue('ORD-1', uniqueRule, { seenMap: seen, cell: 'A5' }).code, 'duplicate');
+assert.equal(C.validateCellValue('ORD-1', uniqueRule, { seenMap: seen, cell: 'A2' }).ok, true);
+assert.equal(C.validateCellValue('ORD-2', uniqueRule, { seenMap: seen, cell: 'A5' }).ok, true);
+
+assert.equal(C.describeValidationRule(phoneRule), 'Col B (Phone) · Phone (10 digits)');
+assert.equal(C.sanitizeValidationRule({ col: '123', type: 'number' }), null);
+
+const cleanedCompact = C.sanitizeSettings({ compactPill: true, validationEnabled: true, validationRules: [phoneRule, { col: 'BAD!' }] });
+assert.equal(cleanedCompact.compactPill, true);
+assert.equal(cleanedCompact.validationEnabled, true);
+assert.equal(cleanedCompact.validationRules.length, 1);
+
 console.log('All SheetFocus config unit tests passed!');
