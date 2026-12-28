@@ -8,6 +8,7 @@
   if (!Config) return;
 
   const STORAGE_AREA = chrome.storage.sync || chrome.storage.local;
+  const STORAGE_AREA_NAME = chrome.storage.sync ? 'sync' : 'local';
 
   // ---------------------------------------------------------------------------
   // State
@@ -143,6 +144,11 @@
     }
 
     /* Reading Ruler layer */
+    .sf-ruler-viewport[hidden],
+    .sf-viewport[hidden] {
+      display: none !important;
+    }
+
     .sf-ruler-viewport {
       position: fixed;
       top: 0;
@@ -153,13 +159,13 @@
       pointer-events: none;
       opacity: 0;
       visibility: hidden;
-      transition: opacity 140ms ease, visibility 140ms linear;
       z-index: 2;
     }
 
     .sf-ruler-viewport.is-visible {
       opacity: 1;
       visibility: visible;
+      transition: opacity 90ms ease;
     }
 
     .sf-ruler-bar {
@@ -628,6 +634,7 @@
   // Viewport + Focus/AutoColor Overlay
   const viewport = document.createElement('div');
   viewport.className = 'sf-viewport';
+  viewport.hidden = true;
 
   const dimTL = createDiv('sf-dim');
   const dimTR = createDiv('sf-dim');
@@ -649,6 +656,7 @@
   // Reading Ruler overlay
   const rulerViewport = document.createElement('div');
   rulerViewport.className = 'sf-ruler-viewport';
+  rulerViewport.hidden = true;
   const rulerBar = createDiv('sf-ruler-bar');
   rulerViewport.appendChild(rulerBar);
 
@@ -995,7 +1003,12 @@
     focusBtn.disabled = false;
     masterSwitch.title = 'Turn SheetFocus completely OFF';
 
-    rulerBtn.classList.toggle('is-on', Boolean(settings.rulerEnabled));
+    const rulerOn = Boolean(settings.extensionEnabled && settings.rulerEnabled);
+    rulerBtn.classList.toggle('is-on', rulerOn);
+    rulerBtn.setAttribute('aria-pressed', rulerOn ? 'true' : 'false');
+    rulerBtn.title = rulerOn
+      ? 'Reading Ruler: ON — click to turn OFF'
+      : 'Reading Ruler: OFF — click to enable horizontal mouse guide';
     pinBtn.style.display = settings.anchorEnabled ? 'inline-flex' : 'none';
     pinBtn.classList.toggle('is-pinned', Boolean(anchorInfo));
     pinBtn.title = anchorInfo
@@ -1222,16 +1235,41 @@
   // Overlay Rendering (Crosshair, Auto Color Cell & Reading Ruler)
   // ---------------------------------------------------------------------------
   function hideOverlay() {
-    viewport.classList.remove('is-visible');
     clearDetectTimers();
+    viewport.classList.remove('is-visible');
+    viewport.hidden = true;
+    viewport.style.display = 'none';
+    viewport.style.width = '0px';
+    viewport.style.height = '0px';
   }
 
-  function hideRuler() {
+  function cancelRulerRaf() {
+    if (rulerRafId) {
+      cancelAnimationFrame(rulerRafId);
+      rulerRafId = null;
+    }
+  }
+
+  function hideRuler(options = {}) {
+    cancelRulerRaf();
     rulerViewport.classList.remove('is-visible');
+    rulerViewport.hidden = true;
+    rulerViewport.style.display = 'none';
+    rulerViewport.style.width = '0px';
+    rulerViewport.style.height = '0px';
+    rulerBar.style.transform = 'translate3d(0, -9999px, 0)';
+    if (options.clearPointer) {
+      lastPointerX = null;
+      lastPointerY = null;
+    }
   }
 
   function updateReadingRuler() {
-    if (!settings.extensionEnabled || !settings.rulerEnabled || lastPointerY === null) {
+    if (!settings.extensionEnabled || !settings.rulerEnabled) {
+      hideRuler({ clearPointer: true });
+      return;
+    }
+    if (lastPointerY === null) {
       hideRuler();
       return;
     }
@@ -1248,6 +1286,8 @@
       hideRuler();
       return;
     }
+    rulerViewport.hidden = false;
+    rulerViewport.style.display = 'block';
     rulerViewport.style.left = `${c.left}px`;
     rulerViewport.style.top = `${c.top}px`;
     rulerViewport.style.width = `${c.width}px`;
@@ -1279,6 +1319,8 @@
       return;
     }
 
+    viewport.hidden = false;
+    viewport.style.display = 'block';
     viewport.style.left = `${clipRect.left}px`;
     viewport.style.top = `${clipRect.top}px`;
     viewport.style.width = `${clipRect.width}px`;
@@ -1837,7 +1879,7 @@
     if (!nextEnabled) {
       lastCellRect = null;
       hideOverlay();
-      hideRuler();
+      hideRuler({ clearPointer: true });
       persistSettings({ extensionEnabled: false, focusActive: false });
       showToast('SheetFocus completely OFF', 'off', 1300);
     } else {
@@ -1849,17 +1891,35 @@
     }
   }
 
+  function setRulerEnabled(nextEnabled, options = {}) {
+    const enabled = Boolean(nextEnabled);
+    if (!enabled) {
+      settings = Config.sanitizeSettings({ ...settings, rulerEnabled: false });
+      hideRuler({ clearPointer: true });
+      updatePillUI();
+      if (options.persist !== false) {
+        persistSettings({ rulerEnabled: false });
+      }
+      if (options.notify !== false) {
+        showToast('Reading Ruler OFF', 'off', 1100);
+      }
+      return;
+    }
+    if (!settings.extensionEnabled) return;
+    settings = Config.sanitizeSettings({ ...settings, rulerEnabled: true });
+    updatePillUI();
+    if (options.persist !== false) {
+      persistSettings({ rulerEnabled: true });
+    }
+    updateReadingRuler();
+    if (options.notify !== false) {
+      showToast('Reading Ruler ON — move cursor to audit rows', 'on', 1400);
+    }
+  }
+
   function toggleRuler() {
     if (!settings.extensionEnabled) return;
-    const next = !settings.rulerEnabled;
-    persistSettings({ rulerEnabled: next });
-    if (next) {
-      updateReadingRuler();
-      showToast('Reading Ruler ON — move cursor to audit rows', 'on', 1400);
-    } else {
-      hideRuler();
-      showToast('Reading Ruler OFF', 'off', 1100);
-    }
+    setRulerEnabled(!settings.rulerEnabled, { persist: true, notify: true });
   }
 
   function escapeHtml(str) {
@@ -2000,6 +2060,14 @@
 
   window.addEventListener('blur', () => {
     endPeek();
+    hideRuler();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      endPeek();
+      hideRuler();
+    }
   });
 
   window.addEventListener('pointerdown', (e) => {
@@ -2028,23 +2096,34 @@
       return;
     }
 
-    if (!settings.extensionEnabled || !settings.rulerEnabled) return;
+    if (!settings.extensionEnabled || !settings.rulerEnabled) {
+      hideRuler({ clearPointer: true });
+      return;
+    }
     lastPointerX = e.clientX;
     lastPointerY = e.clientY;
     if (rulerRafId) return;
     rulerRafId = requestAnimationFrame(() => {
       rulerRafId = null;
+      if (!settings.extensionEnabled || !settings.rulerEnabled) {
+        hideRuler({ clearPointer: true });
+        return;
+      }
       updateReadingRuler();
     });
   }, { capture: true, passive: true });
 
   window.addEventListener('pointerleave', () => {
-    if (settings.rulerEnabled) hideRuler();
+    hideRuler();
   });
 
   window.addEventListener('wheel', () => {
-    if (!settings.extensionEnabled) return;
+    if (!settings.extensionEnabled) {
+      hideRuler({ clearPointer: true });
+      return;
+    }
     if (settings.rulerEnabled) updateReadingRuler();
+    else hideRuler({ clearPointer: true });
     if (!isOverlayWanted()) return;
     isScrolling = true;
     viewport.classList.add('is-scrolling');
@@ -2058,8 +2137,12 @@
   }, { capture: true, passive: true });
 
   window.addEventListener('scroll', () => {
-    if (!settings.extensionEnabled) return;
+    if (!settings.extensionEnabled) {
+      hideRuler({ clearPointer: true });
+      return;
+    }
     if (settings.rulerEnabled) updateReadingRuler();
+    else hideRuler({ clearPointer: true });
     if (!isOverlayWanted()) return;
     isScrolling = true;
     viewport.classList.add('is-scrolling');
@@ -2073,8 +2156,12 @@
   }, { capture: true, passive: true });
 
   window.addEventListener('resize', () => {
-    if (!settings.extensionEnabled) return;
+    if (!settings.extensionEnabled) {
+      hideRuler({ clearPointer: true });
+      return;
+    }
     if (settings.rulerEnabled) updateReadingRuler();
+    else hideRuler({ clearPointer: true });
     if (isOverlayWanted()) scheduleDetect({ preferFull: true, burst: true });
   }, { passive: true });
 
@@ -2149,6 +2236,7 @@
     const prevEnabled = settings.extensionEnabled;
     const prevActive = settings.focusActive;
     const prevAuto = settings.autoColorEnabled;
+    const prevRuler = settings.rulerEnabled;
     settings = Config.sanitizeSettings(raw);
 
     if (!settings.extensionEnabled) {
@@ -2164,9 +2252,15 @@
     updatePillUI();
 
     if (!settings.extensionEnabled || !settings.rulerEnabled) {
-      hideRuler();
+      hideRuler({ clearPointer: true });
+      if (notify && prevRuler && !settings.rulerEnabled && settings.extensionEnabled) {
+        showToast('Reading Ruler OFF', 'off', 1100);
+      }
     } else {
       updateReadingRuler();
+      if (notify && !prevRuler && settings.rulerEnabled) {
+        showToast('Reading Ruler ON — move cursor to audit rows', 'on', 1400);
+      }
     }
 
     if (!isOverlayWanted()) {
@@ -2202,11 +2296,17 @@
     setTimeout(syncNameBoxObserver, 1800);
   });
 
-  chrome.storage.onChanged.addListener((_changes, areaName) => {
-    if (areaName !== 'sync' && areaName !== 'local') return;
-    STORAGE_AREA.get(null, (data) => {
-      applyIncomingSettings({ ...Config.DEFAULT_SETTINGS, ...(data || {}) }, true);
-    });
+  // Apply storage changes directly to avoid async get() stale-read races
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== STORAGE_AREA_NAME) return;
+    const patch = {};
+    for (const [key, change] of Object.entries(changes)) {
+      if (change && Object.prototype.hasOwnProperty.call(change, 'newValue')) {
+        patch[key] = change.newValue;
+      }
+    }
+    if (!Object.keys(patch).length) return;
+    applyIncomingSettings({ ...settings, ...patch }, true);
   });
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -2231,6 +2331,11 @@
     if (message.type === 'SHEETFOCUS_SET_MASTER') {
       setMasterEnabled(Boolean(message.enabled));
       sendResponse({ ok: true, extensionEnabled: settings.extensionEnabled });
+      return false;
+    }
+    if (message.type === 'SHEETFOCUS_SET_RULER') {
+      setRulerEnabled(Boolean(message.enabled), { persist: false, notify: true });
+      sendResponse({ ok: true, rulerEnabled: settings.rulerEnabled });
       return false;
     }
     if (message.type === 'SHEETFOCUS_CLEAR_ANCHOR') {

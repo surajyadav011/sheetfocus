@@ -3,6 +3,7 @@
 
   const Config = globalThis.FocusCellConfig;
   const STORAGE_AREA = chrome.storage.sync || chrome.storage.local;
+  const STORAGE_AREA_NAME = chrome.storage.sync ? 'sync' : 'local';
 
   // State
   let settings = Config.sanitizeSettings(Config.DEFAULT_SETTINGS);
@@ -476,7 +477,11 @@
   skipRowNowBtn.addEventListener('click', () => sendToActiveSheet('SHEETFOCUS_SKIP_ROW'));
 
   togglePeek.addEventListener('change', () => savePatch({ peekModeEnabled: togglePeek.checked }));
-  toggleRuler.addEventListener('change', () => savePatch({ rulerEnabled: toggleRuler.checked }));
+  toggleRuler.addEventListener('change', () => {
+    const enabled = toggleRuler.checked;
+    savePatch({ rulerEnabled: enabled });
+    sendToActiveSheet('SHEETFOCUS_SET_RULER', { enabled });
+  });
   rulerHeightSlider.addEventListener('input', () => {
     syncSliderFill(rulerHeightSlider);
     savePatch({ rulerHeight: Number(rulerHeightSlider.value) });
@@ -626,11 +631,16 @@
     renderUI();
   });
 
-  chrome.storage.onChanged.addListener((_changes, areaName) => {
-    if (areaName !== 'sync' && areaName !== 'local') return;
-    STORAGE_AREA.get(null, (data) => {
-      settings = Config.sanitizeSettings({ ...Config.DEFAULT_SETTINGS, ...(data || {}) });
-      renderUI();
-    });
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== STORAGE_AREA_NAME) return;
+    const patch = {};
+    for (const [key, change] of Object.entries(changes)) {
+      if (change && Object.prototype.hasOwnProperty.call(change, 'newValue')) {
+        patch[key] = change.newValue;
+      }
+    }
+    if (!Object.keys(patch).length) return;
+    settings = Config.sanitizeSettings({ ...settings, ...patch });
+    renderUI();
   });
 })();
