@@ -10,6 +10,15 @@
     key: 'S'
   });
 
+  const DEFAULT_NEXT_ROW_SHORTCUT = Object.freeze({
+    alt: true,
+    ctrl: false,
+    shift: true,
+    meta: false,
+    code: 'KeyN',
+    key: 'N'
+  });
+
   const COLOR_PRESETS = Object.freeze([
     { id: 'emerald', name: 'Excel Emerald', hex: '#10b981', ring: '#059669' },
     { id: 'azure',   name: 'Sheets Blue',   hex: '#3b82f6', ring: '#1d4ed8' },
@@ -24,6 +33,12 @@
     { id: 'Control',   label: 'Ctrl (Hold)' },
     { id: 'Alt+Shift', label: 'Alt + Shift' },
     { id: 'Shift',     label: 'Shift (Hold)' }
+  ]);
+
+  const AUTO_COLOR_SCOPES = Object.freeze([
+    { id: 'row',  label: 'Row' },
+    { id: 'col',  label: 'Column' },
+    { id: 'both', label: 'Both' }
   ]);
 
   const DEFAULT_SETTINGS = Object.freeze({
@@ -53,11 +68,21 @@
     // Quick Copy Coordinate (click cell badge or Alt+C)
     quickCopyEnabled: true,
 
-    // Data-Entry Column Anchor & Auto Color-Shift ("Don't lose your column")
+    // Data-Entry Column Anchor & Auto Color-Shift
     anchorEnabled: true,
     anchorAutoTrack: true,
     anchorColorShift: true,
-    anchorDriftColor: '#f59e0b'
+    anchorDriftColor: '#f59e0b',
+
+    // Auto Color Cell (complete row / complete column / both)
+    autoColorEnabled: false,
+    autoColorScope: 'row', // 'row' | 'col' | 'both'
+    autoColorHex: '#3b82f6',
+
+    // Required Columns Gate (manual guided flow — won't advance row until all filled)
+    requiredColsEnabled: false,
+    requiredColsSpec: 'A:Name, B:Phone',
+    nextRowShortcut: { ...DEFAULT_NEXT_ROW_SHORTCUT }
   });
 
   const RESERVED_COMBOS = new Set([
@@ -131,7 +156,7 @@
     };
   }
 
-  function validateShortcut(shortcut) {
+  function validateShortcut(shortcut, otherShortcut) {
     if (!shortcut || !shortcut.key) {
       return { ok: false, level: 'error', message: 'Press a modifier + key combination.' };
     }
@@ -145,6 +170,13 @@
       };
     }
     const label = formatShortcut(shortcut);
+    if (otherShortcut && formatShortcut(otherShortcut) === label) {
+      return {
+        ok: false,
+        level: 'error',
+        message: `${label} is already assigned to the other shortcut.`
+      };
+    }
     if (RESERVED_COMBOS.has(label)) {
       return {
         ok: true,
@@ -194,7 +226,7 @@
 
   function parseCellAddress(label) {
     if (!label || typeof label !== 'string') return null;
-    const trimmed = label.trim().split(':')[0]; // For ranges like B5:D10, anchor start cell B5
+    const trimmed = label.trim().split(':')[0];
     const match = trimmed.match(/^\$?([A-Za-z]+)\$?(\d+)$/);
     if (!match) return null;
     return {
@@ -204,40 +236,87 @@
     };
   }
 
+  /**
+   * Parses required column specification string into ordered unique column entries.
+   * Supports: "A, D", "B:Name, D:Phone", "B (Name), D (Phone)", "A; C; F"
+   */
+  function parseRequiredColumns(spec) {
+    if (!spec || typeof spec !== 'string') return [];
+    const tokens = spec.split(/[,;\n]+/);
+    const seen = new Set();
+    const out = [];
+
+    for (const raw of tokens) {
+      const part = raw.trim();
+      if (!part) continue;
+
+      let col = '';
+      let label = '';
+
+      // Pattern 1: "B:Name" or "B - Name" or "B=Name"
+      const mColon = part.match(/^([A-Za-z]{1,3})\s*[:=\-]\s*(.+)$/);
+      // Pattern 2: "B (Name)"
+      const mParen = part.match(/^([A-Za-z]{1,3})\s*\(([^)]+)\)$/);
+      // Pattern 3: bare column letter "B"
+      const mBare = part.match(/^([A-Za-z]{1,3})$/);
+
+      if (mColon) {
+        col = mColon[1].toUpperCase();
+        label = mColon[2].trim().slice(0, 24);
+      } else if (mParen) {
+        col = mParen[1].toUpperCase();
+        label = mParen[2].trim().slice(0, 24);
+      } else if (mBare) {
+        col = mBare[1].toUpperCase();
+      } else {
+        continue;
+      }
+
+      if (!col || seen.has(col)) continue;
+      seen.add(col);
+      out.push({ col, label });
+    }
+
+    return out;
+  }
+
+  function formatRequiredColumn(entry) {
+    if (!entry) return '';
+    return entry.label ? `${entry.col} (${entry.label})` : entry.col;
+  }
+
+  function sanitizeShortcut(shortcutSrc, fallback) {
+    const src = shortcutSrc && typeof shortcutSrc === 'object' ? shortcutSrc : fallback;
+    return {
+      alt: Boolean(src.alt),
+      ctrl: Boolean(src.ctrl),
+      shift: Boolean(src.shift),
+      meta: Boolean(src.meta),
+      code: typeof src.code === 'string' && src.code ? src.code : fallback.code,
+      key: normalizeKeyLabel(src.code, src.key) || fallback.key
+    };
+  }
+
   function sanitizeSettings(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const validModes = new Set(['crosshair', 'row', 'col', 'spotlight']);
     const validPeekKeys = new Set(PEEK_KEY_OPTIONS.map((o) => o.id));
-    const shortcutSrc = src.shortcut && typeof src.shortcut === 'object' ? src.shortcut : DEFAULT_SHORTCUT;
+    const validScopes = new Set(AUTO_COLOR_SCOPES.map((o) => o.id));
     const hexRegex = /^#[0-9a-fA-F]{6}$/;
 
-    const hex = typeof src.color === 'string' && hexRegex.test(src.color)
-      ? src.color
-      : DEFAULT_SETTINGS.color;
-    const driftHex = typeof src.anchorDriftColor === 'string' && hexRegex.test(src.anchorDriftColor)
-      ? src.anchorDriftColor
-      : DEFAULT_SETTINGS.anchorDriftColor;
-
+    const hexOr = (val, fallback) => (typeof val === 'string' && hexRegex.test(val) ? val : fallback);
     const clamp = (val, min, max, fallback) => {
       const n = Number(val);
       if (!Number.isFinite(n)) return fallback;
       return Math.min(max, Math.max(min, n));
     };
-
     const bool = (val, fallback) => (typeof val === 'boolean' ? val : fallback);
 
     return {
       extensionEnabled: bool(src.extensionEnabled, DEFAULT_SETTINGS.extensionEnabled),
       focusActive: bool(src.focusActive, DEFAULT_SETTINGS.focusActive),
-      shortcut: {
-        alt: Boolean(shortcutSrc.alt),
-        ctrl: Boolean(shortcutSrc.ctrl),
-        shift: Boolean(shortcutSrc.shift),
-        meta: Boolean(shortcutSrc.meta),
-        code: typeof shortcutSrc.code === 'string' && shortcutSrc.code ? shortcutSrc.code : DEFAULT_SHORTCUT.code,
-        key: normalizeKeyLabel(shortcutSrc.code, shortcutSrc.key) || DEFAULT_SHORTCUT.key
-      },
-      color: hex,
+      shortcut: sanitizeShortcut(src.shortcut, DEFAULT_SHORTCUT),
+      color: hexOr(src.color, DEFAULT_SETTINGS.color),
       opacity: clamp(src.opacity, 0.05, 0.55, DEFAULT_SETTINGS.opacity),
       dimOpacity: clamp(src.dimOpacity, 0.08, 0.65, DEFAULT_SETTINGS.dimOpacity),
       mode: validModes.has(src.mode) ? src.mode : DEFAULT_SETTINGS.mode,
@@ -260,7 +339,17 @@
       anchorEnabled: bool(src.anchorEnabled, DEFAULT_SETTINGS.anchorEnabled),
       anchorAutoTrack: bool(src.anchorAutoTrack, DEFAULT_SETTINGS.anchorAutoTrack),
       anchorColorShift: bool(src.anchorColorShift, DEFAULT_SETTINGS.anchorColorShift),
-      anchorDriftColor: driftHex
+      anchorDriftColor: hexOr(src.anchorDriftColor, DEFAULT_SETTINGS.anchorDriftColor),
+
+      autoColorEnabled: bool(src.autoColorEnabled, DEFAULT_SETTINGS.autoColorEnabled),
+      autoColorScope: validScopes.has(src.autoColorScope) ? src.autoColorScope : DEFAULT_SETTINGS.autoColorScope,
+      autoColorHex: hexOr(src.autoColorHex, DEFAULT_SETTINGS.autoColorHex),
+
+      requiredColsEnabled: bool(src.requiredColsEnabled, DEFAULT_SETTINGS.requiredColsEnabled),
+      requiredColsSpec: typeof src.requiredColsSpec === 'string'
+        ? src.requiredColsSpec.slice(0, 180)
+        : DEFAULT_SETTINGS.requiredColsSpec,
+      nextRowShortcut: sanitizeShortcut(src.nextRowShortcut, DEFAULT_NEXT_ROW_SHORTCUT)
     };
   }
 
@@ -282,9 +371,11 @@
 
   global.FocusCellConfig = Object.freeze({
     DEFAULT_SHORTCUT,
+    DEFAULT_NEXT_ROW_SHORTCUT,
     DEFAULT_SETTINGS,
     COLOR_PRESETS,
     PEEK_KEY_OPTIONS,
+    AUTO_COLOR_SCOPES,
     normalizeKeyLabel,
     isModifierOnlyKey,
     getShortcutParts,
@@ -294,6 +385,8 @@
     matchesShortcut,
     matchesPeekHold,
     parseCellAddress,
+    parseRequiredColumns,
+    formatRequiredColumn,
     sanitizeSettings,
     hexToRgba,
     getAccentBorderColor

@@ -140,8 +140,80 @@
         </div>
       </section>
 
-      <!-- Tab 2: Entry Tools (Peek, Reading Ruler, Quick Copy, Column Anchor) -->
+      <!-- Tab 2: Entry Tools (Auto Color, Required Gate, Peek, Reading Ruler, Anchor, Quick Copy) -->
       <section class="tab-panel" id="panel-tools" role="tabpanel">
+        <!-- Auto Color Cell (Advanced) -->
+        <div class="section card-box card-featured">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Auto Color Cell <span class="mini-tag mini-tag-blue">NEW</span></div>
+              <div class="setting-desc">Always highlight complete row, column, or both</div>
+            </div>
+            <label class="switch-wrap">
+              <input type="checkbox" id="toggleAutoColor" />
+              <span class="switch"></span>
+            </label>
+          </div>
+          <div class="sub-sliders" id="autoColorControls">
+            <div class="sub-controls-inline">
+              <span class="sub-label">Scope</span>
+              <div class="seg-pills" id="autoScopePills">
+                <button type="button" data-scope="row">Complete Row</button>
+                <button type="button" data-scope="col">Complete Col</button>
+                <button type="button" data-scope="both">Both</button>
+              </div>
+            </div>
+            <div class="drift-row">
+              <span class="sub-label">Color</span>
+              <div class="drift-swatches" id="autoColorSwatches">
+                <button type="button" class="drift-dot auto-dot" data-color="#3b82f6" title="Sheets Blue" style="--d:#3b82f6"></button>
+                <button type="button" class="drift-dot auto-dot" data-color="#10b981" title="Excel Emerald" style="--d:#10b981"></button>
+                <button type="button" class="drift-dot auto-dot" data-color="#f59e0b" title="Warm Amber" style="--d:#f59e0b"></button>
+                <button type="button" class="drift-dot auto-dot" data-color="#8b5cf6" title="Royal Violet" style="--d:#8b5cf6"></button>
+                <button type="button" class="drift-dot auto-dot" data-color="#f43f5e" title="Coral Rose" style="--d:#f43f5e"></button>
+                <button type="button" class="drift-dot auto-dot" data-color="#06b6d4" title="Frost Cyan" style="--d:#06b6d4"></button>
+              </div>
+              <label class="mini-color-pick" title="Custom Auto Color">
+                <input type="color" id="autoColorCustomInput" value="#3b82f6" />
+                <span>+</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Required Columns Gate -->
+        <div class="section card-box">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">Required Columns Gate <span class="mini-tag mini-tag-amber" id="reqShortcutBadge">Alt+Shift+N</span></div>
+              <div class="setting-desc">Stays on row until required columns are filled</div>
+            </div>
+            <label class="switch-wrap">
+              <input type="checkbox" id="toggleReqCols" />
+              <span class="switch"></span>
+            </label>
+          </div>
+          <div class="sub-sliders" id="reqColsControls">
+            <div class="req-input-wrap">
+              <input
+                type="text"
+                id="reqColsInput"
+                class="text-input"
+                placeholder="A:Name, B:Phone  or  A, D"
+                maxlength="180"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </div>
+            <div class="req-hint">Use column letter + optional title (e.g. <code>B:Name, D:Phone</code>).</div>
+            <div class="req-preview-row" id="reqParsedPreview"></div>
+            <div class="req-actions">
+              <button type="button" class="link-btn" id="resetReqProgressBtn">Reset Row Status</button>
+              <button type="button" class="mini-action-btn" id="skipRowNowBtn">Skip Row ⏭</button>
+            </div>
+          </div>
+        </div>
+
         <!-- Peek Mode (Hold-to-Focus) -->
         <div class="section card-box">
           <div class="setting-row">
@@ -252,7 +324,7 @@
       <section class="tab-panel" id="panel-settings" role="tabpanel">
         <div class="section card-box">
           <div class="section-head">
-            <span>Toggle Shortcut</span>
+            <span>Focus Toggle Shortcut</span>
             <button type="button" class="link-btn" id="resetShortcutBtn">Reset Alt+S</button>
           </div>
           <div class="recorder-row">
@@ -263,6 +335,22 @@
           </div>
           <div class="recorder-feedback" id="recorderFeedback">
             Press once to focus active cell; press again to return to normal.
+          </div>
+        </div>
+
+        <div class="section card-box">
+          <div class="section-head">
+            <span>Skip to Next Row Shortcut</span>
+            <button type="button" class="link-btn" id="resetNextRowBtn">Reset Alt+Shift+N</button>
+          </div>
+          <div class="recorder-row">
+            <button type="button" class="recorder-box" id="nextRowRecorderBtn" aria-live="polite">
+              <span class="recorder-keys" id="nextRowRecorderKeys"></span>
+              <span class="recorder-state" id="nextRowRecorderState">Click to change</span>
+            </button>
+          </div>
+          <div class="recorder-feedback" id="nextRowRecorderFeedback">
+            Manually skip an empty/header row and jump straight to next row.
           </div>
         </div>
 
@@ -346,7 +434,7 @@
         </svg>
         Zero impact on sheet data &amp; colors
       </span>
-      <span class="version">v1.1.0</span>
+      <span class="version">v1.2.0</span>
     </footer>
   </div>
 

@@ -1,6 +1,6 @@
 {
   "name": "sheetfocus",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Excel-style Focus Cell, Peek Mode, Reading Ruler, Quick Copy & Column Anchor extension for Google Sheets (Manifest V3).",
   "private": true,
   "type": "module",

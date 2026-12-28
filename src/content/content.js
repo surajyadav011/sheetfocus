@@ -13,20 +13,26 @@
   // State
   // ---------------------------------------------------------------------------
   let settings = Config.sanitizeSettings(Config.DEFAULT_SETTINGS);
-  let lastClickPoint = null;       // { x, y, ts }
-  let lastPointerY = null;         // for Reading Ruler
+  let lastClickPoint = null;
+  let lastPointerY = null;
   let lastPointerX = null;
-  let lastCellRect = null;         // { left, top, width, height }
+  let lastCellRect = null;
   let lastActiveCellLabel = '';
-  let lastActiveParsed = null;     // { col, row, cell }
+  let lastActiveParsed = null; // { col, row, cell }
 
   // Peek mode state (temporary hold-to-focus)
   let isPeeking = false;
   let peekDelayTimer = null;
 
-  // Data-entry Anchor state ("remember which column I was working in")
-  let anchorInfo = null;           // { col: 'D', row: '14', cell: 'D14', pinned: bool }
+  // Data-entry Anchor state
+  let anchorInfo = null;       // { col, row, cell, pinned }
   let isDrifted = false;
+
+  // Required Columns Gate state (per row number -> { COL: boolean })
+  const rowCompletion = new Map();
+  let gateJumping = false;
+  let gateTimer = null;
+  let formulaSyncTimer = null;
 
   // Timers & observers
   let detectTimerIds = [];
@@ -40,7 +46,12 @@
   let pillDragState = null;
 
   const isOverlayWanted = () =>
-    Boolean(settings.extensionEnabled && (settings.focusActive || isPeeking));
+    Boolean(settings.extensionEnabled && (settings.focusActive || isPeeking || settings.autoColorEnabled));
+
+  const getRequiredCols = () =>
+    settings.extensionEnabled && settings.requiredColsEnabled
+      ? Config.parseRequiredColumns(settings.requiredColsSpec)
+      : [];
 
   // ---------------------------------------------------------------------------
   // Shadow DOM Root & Styles
@@ -59,7 +70,6 @@
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     }
 
-    /* Overlay container clipped strictly to the spreadsheet grid */
     .sf-viewport {
       position: fixed;
       top: 0;
@@ -132,7 +142,7 @@
         0 0 14px var(--sf-live-glow, rgba(16, 185, 129, 0.38));
     }
 
-    /* Reading Ruler layer (follows mouse Y without selecting any cell) */
+    /* Reading Ruler layer */
     .sf-ruler-viewport {
       position: fixed;
       top: 0;
@@ -190,7 +200,7 @@
       height: 35px;
       padding: 0 7px 0 5px;
       border-radius: 999px;
-      background: rgba(15, 23, 42, 0.91);
+      background: rgba(15, 23, 42, 0.92);
       backdrop-filter: blur(14px) saturate(165%);
       -webkit-backdrop-filter: blur(14px) saturate(165%);
       border: 1px solid rgba(255, 255, 255, 0.14);
@@ -220,18 +230,10 @@
     }
 
     .sf-pill.is-active {
-      border-color: var(--sf-pill-border, rgba(16, 185, 129, 0.55));
+      border-color: var(--sf-live-edge, rgba(16, 185, 129, 0.55));
       box-shadow:
         0 10px 28px rgba(2, 6, 23, 0.36),
-        0 0 0 1px var(--sf-pill-glow, rgba(16, 185, 129, 0.25)),
-        inset 0 1px 0 rgba(255, 255, 255, 0.10);
-    }
-
-    .sf-pill.is-drifted.is-active {
-      border-color: var(--sf-drift-edge, rgba(245, 158, 11, 0.65));
-      box-shadow:
-        0 10px 28px rgba(2, 6, 23, 0.36),
-        0 0 0 1px var(--sf-drift-glow, rgba(245, 158, 11, 0.30)),
+        0 0 0 1px var(--sf-live-glow, rgba(16, 185, 129, 0.25)),
         inset 0 1px 0 rgba(255, 255, 255, 0.10);
     }
 
@@ -363,8 +365,8 @@
     }
 
     .sf-meta-badge.is-cell {
-      background: var(--sf-pill-chip, rgba(16, 185, 129, 0.22));
-      border-color: var(--sf-pill-border, rgba(16, 185, 129, 0.45));
+      background: var(--sf-live-chip, rgba(16, 185, 129, 0.22));
+      border-color: var(--sf-live-edge, rgba(16, 185, 129, 0.45));
       color: #f8fafc;
     }
 
@@ -396,6 +398,51 @@
 
     .sf-anchor-chip.is-hidden {
       display: none;
+    }
+
+    /* Required columns live progress chips */
+    .sf-req-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .sf-req-group.is-hidden {
+      display: none;
+    }
+
+    .sf-req-chip {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: 6px;
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid rgba(245, 158, 11, 0.42);
+      color: #fde68a;
+      font: inherit;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease;
+      white-space: nowrap;
+    }
+
+    .sf-req-chip:hover {
+      transform: translateY(-0.5px);
+      background: rgba(245, 158, 11, 0.28);
+    }
+
+    .sf-req-chip.is-done {
+      background: rgba(16, 185, 129, 0.24);
+      border-color: rgba(16, 185, 129, 0.55);
+      color: #a7f3d0;
+    }
+
+    .sf-req-chip.is-current {
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
     }
 
     @keyframes sfChipPop {
@@ -441,6 +488,10 @@
       color: #fde68a;
     }
 
+    .sf-icon-btn.is-hidden {
+      display: none;
+    }
+
     .sf-pill.is-disabled .sf-tools-group {
       display: none;
     }
@@ -459,7 +510,6 @@
       margin: 0 2px;
     }
 
-    /* Master ON/OFF spring switch */
     .sf-switch {
       appearance: none;
       position: relative;
@@ -512,11 +562,11 @@
       gap: 9px;
       padding: 9px 15px;
       border-radius: 999px;
-      background: rgba(15, 23, 42, 0.93);
+      background: rgba(15, 23, 42, 0.94);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
       border: 1px solid rgba(255, 255, 255, 0.14);
-      box-shadow: 0 14px 36px rgba(2, 6, 23, 0.40);
+      box-shadow: 0 14px 36px rgba(2, 6, 23, 0.42);
       color: #f8fafc;
       font-size: 12.5px;
       font-weight: 500;
@@ -575,7 +625,7 @@
   styleEl.textContent = SHADOW_CSS;
   shadow.appendChild(styleEl);
 
-  // Viewport + Focus Overlay elements
+  // Viewport + Focus/AutoColor Overlay
   const viewport = document.createElement('div');
   viewport.className = 'sf-viewport';
 
@@ -596,7 +646,7 @@
     activeRing
   );
 
-  // Reading Ruler overlay (independent of Focus Mode!)
+  // Reading Ruler overlay
   const rulerViewport = document.createElement('div');
   rulerViewport.className = 'sf-ruler-viewport';
   const rulerBar = createDiv('sf-ruler-bar');
@@ -623,11 +673,9 @@
 
   const dotEl = document.createElement('span');
   dotEl.className = 'sf-dot';
-
   const labelEl = document.createElement('span');
   labelEl.className = 'sf-label';
   labelEl.textContent = 'Focus';
-
   focusBtn.append(dotEl, labelEl);
 
   const metaBadge = document.createElement('button');
@@ -635,10 +683,19 @@
   metaBadge.className = 'sf-meta-badge';
   metaBadge.textContent = 'Alt+S';
 
+  const reqGroup = document.createElement('span');
+  reqGroup.className = 'sf-req-group is-hidden';
+
+  const skipRowBtn = document.createElement('button');
+  skipRowBtn.type = 'button';
+  skipRowBtn.className = 'sf-icon-btn is-hidden';
+  skipRowBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>
+  </svg>`;
+
   const anchorChip = document.createElement('button');
   anchorChip.type = 'button';
   anchorChip.className = 'sf-anchor-chip is-hidden';
-  anchorChip.title = 'Click to jump back to your data-entry cell';
 
   const toolsGroup = document.createElement('span');
   toolsGroup.className = 'sf-tools-group';
@@ -655,13 +712,12 @@
   const pinBtn = document.createElement('button');
   pinBtn.type = 'button';
   pinBtn.className = 'sf-icon-btn';
-  pinBtn.title = 'Pin Anchor Column (Alt+P) — alerts you when drifting to another column';
   pinBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d="M12 17v5"/>
     <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
   </svg>`;
 
-  toolsGroup.append(metaBadge, anchorChip, rulerBtn, pinBtn);
+  toolsGroup.append(metaBadge, reqGroup, skipRowBtn, anchorChip, rulerBtn, pinBtn);
 
   const divider = document.createElement('span');
   divider.className = 'sf-divider';
@@ -671,7 +727,7 @@
   masterSwitch.className = 'sf-switch';
   masterSwitch.setAttribute('role', 'switch');
   masterSwitch.setAttribute('aria-checked', 'true');
-  masterSwitch.title = 'Master On/Off — completely disables extension & shortcut when off';
+  masterSwitch.title = 'Master On/Off — completely disables extension & shortcuts when off';
 
   pill.append(grip, focusBtn, toolsGroup, divider, masterSwitch);
 
@@ -693,6 +749,175 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Formula Bar & Required Columns Tracking (Zero Data Mutation!)
+  // ---------------------------------------------------------------------------
+  function cleanCellText(raw) {
+    return String(raw || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  }
+
+  function readActiveCellValue() {
+    // 1. Check live in-place cell editor first (captures value right before Enter commits!)
+    const editor = document.querySelector('#waffle-rich-text-editor');
+    if (editor) {
+      const er = editor.getBoundingClientRect();
+      const focused = document.activeElement === editor || editor.contains(document.activeElement);
+      if (focused && er.width > 0 && er.height > 0) {
+        return cleanCellText(editor.textContent);
+      }
+    }
+
+    // 2. Check Formula Bar value (shows selected cell's committed text/formula)
+    const fbInput =
+      document.querySelector('#t-formula-bar-input .cell-input') ||
+      document.querySelector('#t-formula-bar-input');
+    if (fbInput) {
+      return cleanCellText(fbInput.textContent);
+    }
+
+    return '';
+  }
+
+  function isColFilled(row, col) {
+    const entry = rowCompletion.get(String(row));
+    return Boolean(entry && entry[col]);
+  }
+
+  function setColFilled(row, col, filled) {
+    const key = String(row);
+    let entry = rowCompletion.get(key);
+    if (!entry) {
+      entry = {};
+      rowCompletion.set(key, entry);
+      if (rowCompletion.size > 500) {
+        const oldest = rowCompletion.keys().next().value;
+        rowCompletion.delete(oldest);
+      }
+    }
+    entry[col] = Boolean(filled);
+  }
+
+  function syncCurrentCellCompletionFromFormulaBar() {
+    const reqCols = getRequiredCols();
+    if (!reqCols.length || !lastActiveParsed) return;
+    if (!reqCols.some((c) => c.col === lastActiveParsed.col)) return;
+
+    const val = readActiveCellValue();
+    const filled = Boolean(val);
+    if (isColFilled(lastActiveParsed.row, lastActiveParsed.col) !== filled) {
+      setColFilled(lastActiveParsed.row, lastActiveParsed.col, filled);
+      updatePillUI();
+    }
+  }
+
+  function renderRequiredChips() {
+    const reqCols = getRequiredCols();
+    const nextLabel = Config.formatShortcut(settings.nextRowShortcut);
+
+    if (!settings.extensionEnabled || !reqCols.length) {
+      reqGroup.classList.add('is-hidden');
+      skipRowBtn.classList.add('is-hidden');
+      return;
+    }
+
+    reqGroup.classList.remove('is-hidden');
+    skipRowBtn.classList.remove('is-hidden');
+    skipRowBtn.title = `Skip to next row (${nextLabel})`;
+
+    const activeRow = lastActiveParsed ? lastActiveParsed.row : null;
+    const activeCol = lastActiveParsed ? lastActiveParsed.col : null;
+
+    reqGroup.innerHTML = '';
+    for (const rc of reqCols.slice(0, 4)) {
+      const done = activeRow ? isColFilled(activeRow, rc.col) : false;
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'sf-req-chip';
+      if (done) chip.classList.add('is-done');
+      if (rc.col === activeCol) chip.classList.add('is-current');
+      chip.textContent = `${rc.col}${done ? '✓' : '○'}`;
+      chip.title = `${Config.formatRequiredColumn(rc)} — ${done ? 'Filled' : 'Required'}${activeRow ? ` (click to jump to ${rc.col}${activeRow})` : ''}`;
+      chip.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (activeRow) jumpToCellAddress(`${rc.col}${activeRow}`, { silent: true });
+      });
+      reqGroup.appendChild(chip);
+    }
+
+    if (reqCols.length > 4) {
+      const more = document.createElement('span');
+      more.className = 'sf-req-chip';
+      more.textContent = `+${reqCols.length - 4}`;
+      reqGroup.appendChild(more);
+    }
+  }
+
+  function skipToNextRow(source = 'shortcut') {
+    if (!settings.extensionEnabled) return;
+    const reqCols = getRequiredCols();
+    const current = Config.parseCellAddress(readActiveCellLabel() || lastActiveCellLabel);
+    const nextRow = current ? String(Number(current.row) + 1) : '2';
+    const targetCol = reqCols.length ? reqCols[0].col : (current ? current.col : 'A');
+    const target = `${targetCol}${nextRow}`;
+
+    gateJumping = true;
+    jumpToCellAddress(target, { silent: true });
+    setTimeout(() => { gateJumping = false; }, 180);
+
+    const prevText = current ? `Row ${current.row}` : 'row';
+    if (source !== 'silent') {
+      showToast(`Skipped ${escapeHtml(prevText)} → <strong>${escapeHtml(target)}</strong>`, 'on', 1350);
+    }
+  }
+
+  function enforceRequiredGateAfterCommit(current, liveVal, triggerKey) {
+    const reqCols = getRequiredCols();
+    if (!reqCols.length || !current || gateJumping) return;
+
+    const isReqCol = reqCols.some((c) => c.col === current.col);
+    if (!isReqCol) return;
+
+    // Record exact value right as Enter/Tab was pressed!
+    if (triggerKey === 'Enter' || triggerKey === 'Tab') {
+      setColFilled(current.row, current.col, Boolean(liveVal));
+      updatePillUI();
+    }
+
+    const missing = reqCols.filter((rc) => !isColFilled(current.row, rc.col));
+    const nextLabel = Config.formatShortcut(settings.nextRowShortcut);
+
+    if (gateTimer) clearTimeout(gateTimer);
+    gateTimer = setTimeout(() => {
+      if (!settings.extensionEnabled || !settings.requiredColsEnabled || gateJumping) return;
+
+      if (missing.length > 0) {
+        const nextMissing = missing[0];
+        const target = `${nextMissing.col}${current.row}`;
+        const filledCount = reqCols.length - missing.length;
+
+        gateJumping = true;
+        jumpToCellAddress(target, { silent: true });
+        setTimeout(() => { gateJumping = false; }, 180);
+
+        const missingLabel = Config.formatRequiredColumn(nextMissing);
+        showToast(
+          `${filledCount}/${reqCols.length} done — fill <strong>${escapeHtml(missingLabel)}</strong> &nbsp;<kbd>${escapeHtml(nextLabel)}</kbd> skip`,
+          'warn',
+          1900
+        );
+      } else if (triggerKey === 'Enter' || triggerKey === 'Tab') {
+        const nextRow = String(Number(current.row) + 1);
+        const target = `${reqCols[0].col}${nextRow}`;
+
+        gateJumping = true;
+        jumpToCellAddress(target, { silent: true });
+        setTimeout(() => { gateJumping = false; }, 180);
+
+        showToast(`Row ${escapeHtml(current.row)} complete ✓ → <strong>${escapeHtml(target)}</strong>`, 'on', 1400);
+      }
+    }, 85);
+  }
+
+  // ---------------------------------------------------------------------------
   // Theme & UI Synchronization
   // ---------------------------------------------------------------------------
   function recomputeDriftState() {
@@ -706,8 +931,16 @@
   function applyThemeVars() {
     const primaryHex = settings.color || '#10b981';
     const driftHex = settings.anchorDriftColor || '#f59e0b';
+    const autoHex = settings.autoColorHex || '#3b82f6';
     const useDrift = isDrifted && settings.anchorEnabled && settings.anchorColorShift;
-    const liveHex = useDrift ? driftHex : primaryHex;
+
+    let liveHex = primaryHex;
+    if (useDrift) {
+      liveHex = driftHex;
+    } else if (settings.autoColorEnabled) {
+      liveHex = autoHex;
+    }
+
     const liveRing = Config.getAccentBorderColor(liveHex);
     const fillAlpha = settings.opacity;
     const edgeAlpha = Math.min(0.75, fillAlpha + 0.16);
@@ -723,6 +956,7 @@
     host.style.setProperty('--sf-live-edge', Config.hexToRgba(liveHex, edgeAlpha));
     host.style.setProperty('--sf-live-ring', liveRing);
     host.style.setProperty('--sf-live-glow', Config.hexToRgba(liveHex, 0.38));
+    host.style.setProperty('--sf-live-chip', Config.hexToRgba(liveHex, 0.24));
 
     host.style.setProperty('--sf-dim', `rgba(15, 23, 42, ${settings.dimOpacity})`);
     host.style.setProperty('--sf-border-w', `${settings.borderThickness}px`);
@@ -730,7 +964,6 @@
     host.style.setProperty('--sf-pill-glow', Config.hexToRgba(primaryHex, 0.32));
     host.style.setProperty('--sf-pill-chip', Config.hexToRgba(primaryHex, 0.22));
 
-    // Reading Ruler styling
     host.style.setProperty('--sf-ruler-h', `${settings.rulerHeight}px`);
     host.style.setProperty('--sf-ruler-fill', Config.hexToRgba(primaryHex, settings.rulerOpacity));
     host.style.setProperty('--sf-ruler-edge', Config.hexToRgba(primaryHex, Math.min(0.85, settings.rulerOpacity + 0.34)));
@@ -747,7 +980,6 @@
     const active = isOverlayWanted();
 
     pill.classList.toggle('is-hidden', !showPill);
-    pill.classList.toggle('is-drifted', isDrifted && settings.anchorColorShift);
     masterSwitch.setAttribute('aria-checked', settings.extensionEnabled ? 'true' : 'false');
 
     if (!settings.extensionEnabled) {
@@ -763,7 +995,6 @@
     focusBtn.disabled = false;
     masterSwitch.title = 'Turn SheetFocus completely OFF';
 
-    // Ruler & Pin icon states
     rulerBtn.classList.toggle('is-on', Boolean(settings.rulerEnabled));
     pinBtn.style.display = settings.anchorEnabled ? 'inline-flex' : 'none';
     pinBtn.classList.toggle('is-pinned', Boolean(anchorInfo));
@@ -771,7 +1002,6 @@
       ? `Anchored to ${anchorInfo.cell} (Col ${anchorInfo.col}) — click or Alt+P to ${anchorInfo.pinned ? 'unpin' : 'lock'}`
       : 'Pin Anchor Column (Alt+P) — alerts you when drifting to another column';
 
-    // Return-to-anchor chip when drifted away from entry column!
     if (settings.anchorEnabled && anchorInfo && isDrifted) {
       anchorChip.classList.remove('is-hidden');
       anchorChip.textContent = `↩ ${anchorInfo.cell}`;
@@ -780,12 +1010,23 @@
       anchorChip.classList.add('is-hidden');
     }
 
+    renderRequiredChips();
+
     if (active) {
       pill.classList.add('is-active');
       pill.classList.remove('is-ready');
-      labelEl.textContent = isPeeking && !settings.focusActive ? 'Peek' : 'Focus ON';
-      focusBtn.title = isPeeking && !settings.focusActive
-        ? `Release ${settings.peekKey} to exit Peek Mode`
+
+      if (isPeeking && !settings.focusActive && !settings.autoColorEnabled) {
+        labelEl.textContent = 'Peek';
+      } else if (settings.autoColorEnabled && !settings.focusActive) {
+        const sLabel = settings.autoColorScope === 'row' ? 'Row' : settings.autoColorScope === 'col' ? 'Col' : 'Both';
+        labelEl.textContent = `Auto · ${sLabel}`;
+      } else {
+        labelEl.textContent = 'Focus ON';
+      }
+
+      focusBtn.title = settings.autoColorEnabled && !settings.focusActive
+        ? `Auto Color Cell ON (press ${shortcutLabel} for Focus Mode)`
         : `Click or press ${shortcutLabel} to exit Focus Mode`;
 
       const showCell = settings.showCellBadge && lastActiveCellLabel;
@@ -841,7 +1082,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Quick Copy Coordinate & Jump Back to Anchor
+  // Clipboard & Native Name-Box Navigation
   // ---------------------------------------------------------------------------
   function copyTextToClipboard(text) {
     if (!text) return false;
@@ -879,11 +1120,13 @@
     showToast(`Copied <strong>${escapeHtml(coord)}</strong> to clipboard`, 'on', 1200);
   }
 
-  function jumpToCellAddress(cellAddress) {
+  function jumpToCellAddress(cellAddress, options = {}) {
     const nb = document.getElementById('t-name-box');
     if (!nb || !cellAddress) {
       copyTextToClipboard(cellAddress);
-      showToast(`Copied <strong>${escapeHtml(cellAddress)}</strong> — paste in Name Box`, 'warn', 1600);
+      if (!options.silent) {
+        showToast(`Copied <strong>${escapeHtml(cellAddress)}</strong> — paste in Name Box`, 'warn', 1600);
+      }
       return;
     }
     try {
@@ -896,13 +1139,16 @@
       nb.dispatchEvent(new KeyboardEvent('keyup', {
         key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true
       }));
-      showToast(`Back to <strong>${escapeHtml(cellAddress)}</strong> (Col ${escapeHtml(Config.parseCellAddress(cellAddress)?.col || '')})`, 'on', 1250);
+      if (!options.silent) {
+        showToast(`Back to <strong>${escapeHtml(cellAddress)}</strong> (Col ${escapeHtml(Config.parseCellAddress(cellAddress)?.col || '')})`, 'on', 1250);
+      }
       setTimeout(() => {
+        syncActiveCellState();
         if (isOverlayWanted()) scheduleDetect({ preferFull: true, burst: true });
       }, 90);
     } catch (_) {
       copyTextToClipboard(cellAddress);
-      showToast(`Copied <strong>${escapeHtml(cellAddress)}</strong>`, 'warn', 1400);
+      if (!options.silent) showToast(`Copied <strong>${escapeHtml(cellAddress)}</strong>`, 'warn', 1400);
     }
   }
 
@@ -914,7 +1160,6 @@
       showToast('Select a valid cell (e.g. D14) to pin anchor', 'warn', 1400);
       return;
     }
-    // Toggle unpin if pressing Pin again on same pinned column
     if (pinned && anchorInfo && anchorInfo.pinned && anchorInfo.col === parsed.col) {
       anchorInfo = null;
       updatePillUI();
@@ -945,6 +1190,11 @@
     lastActiveCellLabel = next;
     lastActiveParsed = Config.parseCellAddress(next);
     updatePillUI();
+
+    if (formulaSyncTimer) clearTimeout(formulaSyncTimer);
+    if (settings.requiredColsEnabled) {
+      formulaSyncTimer = setTimeout(syncCurrentCellCompletionFromFormulaBar, 90);
+    }
     return true;
   }
 
@@ -969,7 +1219,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Overlay Rendering (Crosshair & Reading Ruler)
+  // Overlay Rendering (Crosshair, Auto Color Cell & Reading Ruler)
   // ---------------------------------------------------------------------------
   function hideOverlay() {
     viewport.classList.remove('is-visible');
@@ -1054,10 +1304,20 @@
     const cellW = Math.max(0, x2 - x1);
     const cellH = Math.max(0, y2 - y1);
 
-    const mode = settings.mode;
-    const showRow = mode === 'crosshair' || mode === 'row' || mode === 'spotlight';
-    const showCol = mode === 'crosshair' || mode === 'col' || mode === 'spotlight';
-    const showDim = mode === 'spotlight';
+    let showRow = false;
+    let showCol = false;
+    let showDim = false;
+
+    if (settings.autoColorEnabled) {
+      showRow = settings.autoColorScope === 'row' || settings.autoColorScope === 'both';
+      showCol = settings.autoColorScope === 'col' || settings.autoColorScope === 'both';
+      showDim = false;
+    } else {
+      const mode = settings.mode;
+      showRow = mode === 'crosshair' || mode === 'row' || mode === 'spotlight';
+      showCol = mode === 'crosshair' || mode === 'col' || mode === 'spotlight';
+      showDim = mode === 'spotlight';
+    }
 
     setBox(bandRowLeft, 0, y1, x1, cellH, showRow);
     setBox(bandRowRight, x2, y1, cW - x2, cellH, showRow);
@@ -1076,7 +1336,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Grid Surface & Active Cell Detection (Multi-Strategy Engine)
+  // Grid Surface & Active Cell Detection
   // ---------------------------------------------------------------------------
   function findGridSurface() {
     const container =
@@ -1290,7 +1550,6 @@
       return { x1: left, y1: top, x2: right, y2: bot, score: rTop + rBot + rLeft + rRight };
     };
 
-    // Fast path 1: Outward 4-way raycast from click/seed point
     if (
       typeof seedX === 'number' && typeof seedY === 'number' &&
       seedX >= 0 && seedY >= 0 && seedX < bufW && seedY < bufH
@@ -1317,7 +1576,6 @@
       }
     }
 
-    // Path 2: Strided horizontal stroke scan + closure verification
     const minRun = Math.max(12, Math.round(22 * dprX));
     const maxEdgeSpanY = Math.round(bufH * 0.96);
     const stepY = Math.max(1, Math.round(2 * dprY));
@@ -1521,7 +1779,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Toggle Actions (Focus, Peek, Master, Ruler)
+  // Toggle Actions
   // ---------------------------------------------------------------------------
   function cancelPeekTimer() {
     if (peekDelayTimer) {
@@ -1535,7 +1793,7 @@
     if (!isPeeking) return;
     isPeeking = false;
     updatePillUI();
-    if (!settings.focusActive) {
+    if (!settings.focusActive && !settings.autoColorEnabled) {
       lastCellRect = null;
       hideOverlay();
     }
@@ -1560,12 +1818,14 @@
       } else {
         showToast(`Focus ON — click any cell to highlight &nbsp;<kbd>${escapeHtml(shortcutLabel)}</kbd>`, 'on', 2000);
       }
-    } else {
+    } else if (!settings.autoColorEnabled) {
       lastCellRect = null;
       hideOverlay();
       if (source !== 'silent') {
         showToast('Focus Cell OFF — back to normal', 'off', 1200);
       }
+    } else if (source !== 'silent') {
+      showToast('Focus Mode OFF (Auto Color Cell still active)', 'off', 1350);
     }
   }
 
@@ -1584,6 +1844,7 @@
       const shortcutLabel = Config.formatShortcut(settings.shortcut);
       persistSettings({ extensionEnabled: true });
       if (settings.rulerEnabled) updateReadingRuler();
+      if (settings.autoColorEnabled) scheduleDetect({ preferFull: true, burst: true });
       showToast(`SheetFocus ON — press <kbd>${escapeHtml(shortcutLabel)}</kbd> to focus`, 'on', 1600);
     }
   }
@@ -1612,7 +1873,6 @@
   // Keyboard & Pointer Listeners (Capture phase)
   // ---------------------------------------------------------------------------
   window.addEventListener('keydown', (e) => {
-    // Master Toggle OFF => extension, shortcut, peek & ruler are 100% bypassed
     if (!settings.extensionEnabled) return;
 
     // 1. Main Focus Toggle Shortcut (default Alt+S)
@@ -1624,7 +1884,16 @@
       return;
     }
 
-    // 2. Quick Copy Coordinate (Alt+C)
+    // 2. Skip / Go to Next Complete Row Shortcut (default Alt+Shift+N, customizable!)
+    if (Config.matchesShortcut(e, settings.nextRowShortcut)) {
+      cancelPeekTimer();
+      e.preventDefault();
+      e.stopPropagation();
+      skipToNextRow('shortcut');
+      return;
+    }
+
+    // 3. Quick Copy Coordinate (Alt+C)
     if (settings.quickCopyEnabled && !e.repeat && e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && e.code === 'KeyC') {
       cancelPeekTimer();
       e.preventDefault();
@@ -1633,7 +1902,7 @@
       return;
     }
 
-    // 3. Pin/Unpin Data-Entry Anchor Column (Alt+P)
+    // 4. Pin/Unpin Data-Entry Anchor Column (Alt+P)
     if (settings.anchorEnabled && !e.repeat && e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && e.code === 'KeyP') {
       cancelPeekTimer();
       e.preventDefault();
@@ -1642,14 +1911,13 @@
       return;
     }
 
-    // 4. Peek Mode (Hold-to-Focus)
-    if (settings.peekModeEnabled && !settings.focusActive && Config.isModifierOnlyKey(e.key)) {
+    // 5. Peek Mode (Hold-to-Focus)
+    if (settings.peekModeEnabled && !settings.focusActive && !settings.autoColorEnabled && Config.isModifierOnlyKey(e.key)) {
       if (Config.matchesPeekHold(e, settings.peekKey) && !isPeeking && !peekDelayTimer) {
-        // Brief hold threshold avoids flashing during quick Alt+S / Ctrl+C taps
         const delay = settings.peekKey === 'Alt+Shift' ? 70 : 170;
         peekDelayTimer = setTimeout(() => {
           peekDelayTimer = null;
-          if (!settings.extensionEnabled || settings.focusActive) return;
+          if (!settings.extensionEnabled || settings.focusActive || settings.autoColorEnabled) return;
           isPeeking = true;
           updatePillUI();
           const seed = lastClickPoint && Date.now() - lastClickPoint.ts < 30000 ? lastClickPoint : null;
@@ -1660,12 +1928,28 @@
       return;
     }
 
-    // Any non-modifier key cancels a pending peek tap so chords stay crisp
     if (!Config.isModifierOnlyKey(e.key)) {
       cancelPeekTimer();
     }
 
-    // 5. Auto-Anchor Tracking: remember last edited column when user types/enters data
+    // 6. Required Columns Gate check (captures live value before Sheets commits on Enter/Tab!)
+    if (
+      settings.requiredColsEnabled &&
+      !gateJumping &&
+      !e.ctrlKey && !e.altKey && !e.metaKey &&
+      (e.key === 'Enter' || e.key === 'Tab' || e.key === 'ArrowDown')
+    ) {
+      const current = Config.parseCellAddress(readActiveCellLabel() || lastActiveCellLabel);
+      const liveVal = readActiveCellValue();
+      if (current) {
+        // Note: on Delete/Backspace elsewhere we clear; on Enter/Tab/ArrowDown evaluate gate
+        if (e.key === 'Enter' || e.key === 'Tab' || e.key === 'ArrowDown') {
+          enforceRequiredGateAfterCommit(current, liveVal, e.key);
+        }
+      }
+    }
+
+    // 7. Auto-Anchor Tracking
     if (
       settings.anchorEnabled &&
       settings.anchorAutoTrack &&
@@ -1683,7 +1967,17 @@
       }
     }
 
-    // 6. Follow navigation keys while Focus/Peek is visible
+    // 8. Clear completion flag when user hits Delete/Backspace on a required cell
+    if (
+      settings.requiredColsEnabled &&
+      (e.key === 'Backspace' || e.key === 'Delete') &&
+      !e.ctrlKey && !e.metaKey &&
+      lastActiveParsed
+    ) {
+      setTimeout(syncCurrentCellCompletionFromFormulaBar, 60);
+    }
+
+    // 9. Follow navigation keys while overlay is visible
     if (isOverlayWanted()) {
       const navKeys = new Set([
         'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
@@ -1800,6 +2094,11 @@
     }
   });
 
+  skipRowBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    skipToNextRow('pill');
+  });
+
   anchorChip.addEventListener('click', (e) => {
     e.stopPropagation();
     if (anchorInfo) jumpToCellAddress(anchorInfo.cell);
@@ -1820,7 +2119,6 @@
     setMasterEnabled(!settings.extensionEnabled);
   });
 
-  // Draggable pill
   grip.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -1850,6 +2148,7 @@
   function applyIncomingSettings(raw, notify = false) {
     const prevEnabled = settings.extensionEnabled;
     const prevActive = settings.focusActive;
+    const prevAuto = settings.autoColorEnabled;
     settings = Config.sanitizeSettings(raw);
 
     if (!settings.extensionEnabled) {
@@ -1883,6 +2182,13 @@
       if (notify && !prevActive && settings.focusActive) {
         const s = Config.formatShortcut(settings.shortcut);
         showToast(`Focus Cell ON &nbsp;<kbd>${escapeHtml(s)}</kbd> to exit`, 'on', 1400);
+      } else if (notify && !prevAuto && settings.autoColorEnabled) {
+        const scopeName = settings.autoColorScope === 'row'
+          ? 'Complete Row'
+          : settings.autoColorScope === 'col'
+            ? 'Complete Column'
+            : 'Row + Column';
+        showToast(`Auto Color Cell ON (${scopeName})`, 'on', 1400);
       }
     }
   }
@@ -1910,6 +2216,7 @@
         ok: true,
         extensionEnabled: settings.extensionEnabled,
         focusActive: settings.focusActive,
+        autoColorEnabled: settings.autoColorEnabled,
         rulerEnabled: settings.rulerEnabled,
         activeCell: lastActiveCellLabel,
         anchor: anchorInfo
@@ -1930,6 +2237,18 @@
       anchorInfo = null;
       updatePillUI();
       showToast('Column Anchor cleared', 'off', 1100);
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (message.type === 'SHEETFOCUS_CLEAR_REQUIRED_PROGRESS') {
+      rowCompletion.clear();
+      updatePillUI();
+      showToast('Required-column row progress reset', 'off', 1100);
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (message.type === 'SHEETFOCUS_SKIP_ROW') {
+      skipToNextRow('popup');
       sendResponse({ ok: true });
       return false;
     }

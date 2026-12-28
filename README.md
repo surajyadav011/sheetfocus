@@ -2,7 +2,13 @@
 
 A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's **Focus Cell** and smart data-entry guides to Google Sheets **without modifying your data, formulas, cell colors, or edit history**.
 
-## Features (v1.1.0)
+## Features (v1.2.0)
+- **Auto Color Cell (Complete Row / Column / Both):** Always-on translucent highlight mode independent of Focus toggle. Choose **Complete Row**, **Complete Column**, or **Both** plus presets or a custom color picker.
+- **Required Columns Gate (Guided Manual Data Entry):**
+  - Configure 1, 2, or more required columns with optional titles (e.g. `A:Name, B:Phone` or `A, D`).
+  - Live progress chips (`A✓`, `B○`) appear on the floating pill; clicking a chip jumps to that cell in the current row.
+  - On `Enter`, `Tab`, or `ArrowDown`, if any required column in the row is still empty, SheetFocus stays on the row and focuses the next missing required column. Once all are filled, it advances smoothly to the next row.
+  - Need to skip an empty/header row? Press **`Alt+Shift+N`** (customizable in **Settings**) or click the Skip icon `⏭` on the pill.
 - **Instant Row & Column Highlight (`Alt+S`):** Press once to highlight the active row & column; press again to return to normal.
 - **Master ON/OFF Toggle:** Top of the popup **and** the draggable on-sheet floating pill. Turning it **OFF** completely disables overlay, shortcut, Peek Mode, and Reading Ruler.
 - **Peek Mode (Hold-to-Focus):** Hold a key (default `Alt`; options: `Alt`, `Ctrl`, `Alt+Shift`, `Shift`) to temporarily view the crosshair — release to hide instantly. Includes its own ON/OFF toggle and tap-delay guard so `Alt+S` never flickers.
@@ -52,6 +58,7 @@ Individual commands:
 | Action | Default | Customizable |
 |---|---|---|
 | Toggle Focus Mode | `Alt + S` | Yes (Settings tab) |
+| Skip to Next Row (Gate) | `Alt + Shift + N` | Yes (Settings tab) |
 | Peek Mode (Hold) | Hold `Alt` | Yes (Entry Tools tab) |
 | Pin / Unpin Entry Column | `Alt + P` | Toggle ON/OFF |
 | Quick Copy Cell Coordinate | `Alt + C` (or click badge) | Toggle ON/OFF |

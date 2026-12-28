@@ -39,11 +39,14 @@ assert.equal(
   'Repeated keydown events must be ignored'
 );
 
-// Shortcut validation
+// Shortcut validation & collision detection
+assert.equal(C.formatShortcut(C.DEFAULT_NEXT_ROW_SHORTCUT), 'Alt+Shift+N');
 assert.equal(C.validateShortcut({ alt: false, ctrl: false, shift: false, meta: false, code: 'KeyS', key: 'S' }).ok, false);
 assert.equal(C.validateShortcut({ alt: false, ctrl: true, shift: true, meta: false, code: 'KeyH', key: 'H' }).ok, true);
 assert.equal(C.validateShortcut({ alt: false, ctrl: true, shift: false, meta: false, code: 'KeyC', key: 'C' }).level, 'warning');
 assert.equal(C.validateShortcut({ alt: false, ctrl: false, shift: false, meta: false, code: 'F9', key: 'F9' }).ok, true);
+assert.equal(C.validateShortcut(C.DEFAULT_SHORTCUT, C.DEFAULT_SHORTCUT).ok, false, 'Must reject duplicate shortcut');
+assert.equal(C.validateShortcut(C.DEFAULT_NEXT_ROW_SHORTCUT, C.DEFAULT_SHORTCUT).ok, true);
 
 // Peek hold matching
 assert.equal(C.matchesPeekHold({ altKey: true, ctrlKey: false, shiftKey: false, metaKey: false }, 'Alt'), true);
@@ -57,10 +60,25 @@ assert.deepEqual(plain(C.parseCellAddress('$B$5:D10')), { col: 'B', row: '5', ce
 assert.equal(C.parseCellAddress('NamedRange'), null);
 assert.equal(C.parseCellAddress(''), null);
 
+// Required columns parsing & formatting
+assert.deepEqual(plain(C.parseRequiredColumns('a:Name, B (Phone), d; A:Duplicate, bad123')), [
+  { col: 'A', label: 'Name' },
+  { col: 'B', label: 'Phone' },
+  { col: 'D', label: '' }
+]);
+assert.equal(C.formatRequiredColumn({ col: 'B', label: 'Phone' }), 'B (Phone)');
+assert.equal(C.formatRequiredColumn({ col: 'D', label: '' }), 'D');
+
 // Settings sanitization & clamping
 const cleaned = C.sanitizeSettings({
   color: 'not-a-color',
   anchorDriftColor: '#zzz',
+  autoColorHex: 'bad',
+  autoColorScope: 'diagonal',
+  autoColorEnabled: true,
+  requiredColsEnabled: true,
+  requiredColsSpec: 'A:Name, C:Amount',
+  nextRowShortcut: { alt: true, ctrl: false, shift: true, meta: false, code: 'KeyJ', key: 'J' },
   opacity: 99,
   dimOpacity: 0.01,
   rulerHeight: 120,
@@ -73,6 +91,12 @@ const cleaned = C.sanitizeSettings({
 });
 assert.equal(cleaned.color, C.DEFAULT_SETTINGS.color);
 assert.equal(cleaned.anchorDriftColor, C.DEFAULT_SETTINGS.anchorDriftColor);
+assert.equal(cleaned.autoColorHex, C.DEFAULT_SETTINGS.autoColorHex);
+assert.equal(cleaned.autoColorScope, 'row');
+assert.equal(cleaned.autoColorEnabled, true);
+assert.equal(cleaned.requiredColsEnabled, true);
+assert.equal(cleaned.requiredColsSpec, 'A:Name, C:Amount');
+assert.equal(C.formatShortcut(cleaned.nextRowShortcut), 'Alt+Shift+J');
 assert.equal(cleaned.opacity, 0.55);
 assert.equal(cleaned.dimOpacity, 0.08);
 assert.equal(cleaned.rulerHeight, 48);

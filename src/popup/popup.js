@@ -6,7 +6,7 @@
 
   // State
   let settings = Config.sanitizeSettings(Config.DEFAULT_SETTINGS);
-  let isRecording = false;
+  let recordingTarget = null; // null | 'focus' | 'nextRow'
   let previewRow = 2; // 1..4
   let previewCol = 3; // 1..5 (C)
 
@@ -43,6 +43,20 @@
   const dimValue = document.getElementById('dimValue');
 
   // Entry Tools controls
+  const toggleAutoColor = document.getElementById('toggleAutoColor');
+  const autoColorControls = document.getElementById('autoColorControls');
+  const autoScopeBtns = Array.from(document.querySelectorAll('#autoScopePills button'));
+  const autoColorDots = Array.from(document.querySelectorAll('.auto-dot'));
+  const autoColorCustomInput = document.getElementById('autoColorCustomInput');
+
+  const toggleReqCols = document.getElementById('toggleReqCols');
+  const reqColsControls = document.getElementById('reqColsControls');
+  const reqColsInput = document.getElementById('reqColsInput');
+  const reqParsedPreview = document.getElementById('reqParsedPreview');
+  const reqShortcutBadge = document.getElementById('reqShortcutBadge');
+  const resetReqProgressBtn = document.getElementById('resetReqProgressBtn');
+  const skipRowNowBtn = document.getElementById('skipRowNowBtn');
+
   const togglePeek = document.getElementById('togglePeek');
   const peekControls = document.getElementById('peekControls');
   const peekKeyPills = document.getElementById('peekKeyPills');
@@ -69,6 +83,12 @@
   const recorderState = document.getElementById('recorderState');
   const recorderFeedback = document.getElementById('recorderFeedback');
   const resetShortcutBtn = document.getElementById('resetShortcutBtn');
+
+  const nextRowRecorderBtn = document.getElementById('nextRowRecorderBtn');
+  const nextRowRecorderKeys = document.getElementById('nextRowRecorderKeys');
+  const nextRowRecorderState = document.getElementById('nextRowRecorderState');
+  const nextRowRecorderFeedback = document.getElementById('nextRowRecorderFeedback');
+  const resetNextRowBtn = document.getElementById('resetNextRowBtn');
 
   const toggleBorder = document.getElementById('toggleBorder');
   const thicknessRow = document.getElementById('thicknessRow');
@@ -155,11 +175,22 @@
   }
 
   function renderMiniSheetHighlight() {
-    const mode = settings.mode;
     const active = settings.extensionEnabled;
-    const showRow = active && (mode === 'crosshair' || mode === 'row' || mode === 'spotlight');
-    const showCol = active && (mode === 'crosshair' || mode === 'col' || mode === 'spotlight');
-    const showDim = active && mode === 'spotlight';
+    let showRow = false;
+    let showCol = false;
+    let showDim = false;
+
+    if (active) {
+      if (settings.autoColorEnabled) {
+        showRow = settings.autoColorScope === 'row' || settings.autoColorScope === 'both';
+        showCol = settings.autoColorScope === 'col' || settings.autoColorScope === 'both';
+      } else {
+        const mode = settings.mode;
+        showRow = mode === 'crosshair' || mode === 'row' || mode === 'spotlight';
+        showCol = mode === 'crosshair' || mode === 'col' || mode === 'spotlight';
+        showDim = mode === 'spotlight';
+      }
+    }
 
     previewCellBadge.textContent = `Click a cell · ${COLS[previewCol - 1]}${previewRow}`;
 
@@ -210,10 +241,29 @@
   // ---------------------------------------------------------------------------
   // Render UI
   // ---------------------------------------------------------------------------
+  function renderReqPreviewChips() {
+    const list = Config.parseRequiredColumns(settings.requiredColsSpec);
+    reqParsedPreview.innerHTML = '';
+    if (!list.length) {
+      const span = document.createElement('span');
+      span.className = 'req-chip-empty';
+      span.textContent = 'Enter at least 1 valid column (e.g. A, D or B:Name)';
+      reqParsedPreview.appendChild(span);
+      return;
+    }
+    for (const rc of list) {
+      const pill = document.createElement('span');
+      pill.className = 'req-chip-pill';
+      pill.textContent = Config.formatRequiredColumn(rc);
+      reqParsedPreview.appendChild(pill);
+    }
+  }
+
   function renderUI() {
-    const hex = settings.color || '#10b981';
+    const hex = settings.autoColorEnabled ? (settings.autoColorHex || '#3b82f6') : (settings.color || '#10b981');
     const ringHex = Config.getAccentBorderColor(hex);
     const shortcutLabel = Config.formatShortcut(settings.shortcut);
+    const nextRowLabel = Config.formatShortcut(settings.nextRowShortcut);
 
     document.documentElement.style.setProperty('--accent', hex);
     document.documentElement.style.setProperty('--accent-fill', Config.hexToRgba(hex, settings.opacity));
@@ -224,14 +274,17 @@
     document.documentElement.style.setProperty('--preview-ring-w', `${Math.min(3, settings.borderThickness)}px`);
 
     appEl.classList.toggle('is-off', !settings.extensionEnabled);
-    appEl.classList.toggle('is-ready', settings.extensionEnabled && !settings.focusActive);
-    appEl.classList.toggle('is-focus-on', settings.extensionEnabled && settings.focusActive);
+    appEl.classList.toggle('is-ready', settings.extensionEnabled && !settings.focusActive && !settings.autoColorEnabled);
+    appEl.classList.toggle('is-focus-on', settings.extensionEnabled && (settings.focusActive || settings.autoColorEnabled));
 
     masterToggle.checked = settings.extensionEnabled;
     masterLabel.textContent = settings.extensionEnabled ? 'ON' : 'OFF';
 
     if (!settings.extensionEnabled) {
       statusLabel.textContent = 'Disabled · Complete OFF';
+    } else if (settings.autoColorEnabled) {
+      const sText = settings.autoColorScope === 'row' ? 'Row' : settings.autoColorScope === 'col' ? 'Col' : 'Both';
+      statusLabel.textContent = `Auto Color (${sText}) · Skip ${nextRowLabel}`;
     } else if (settings.focusActive) {
       statusLabel.textContent = `Focusing · ${shortcutLabel} to exit`;
     } else {
@@ -271,6 +324,21 @@
     dimSection.classList.toggle('is-hidden', settings.mode !== 'spotlight');
 
     // Entry Tools tab
+    toggleAutoColor.checked = settings.autoColorEnabled;
+    autoColorControls.classList.toggle('is-disabled', !settings.autoColorEnabled);
+    autoScopeBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.scope === settings.autoColorScope));
+    const lowerAutoHex = (settings.autoColorHex || '#3b82f6').toLowerCase();
+    autoColorDots.forEach((b) => b.classList.toggle('is-selected', b.dataset.color.toLowerCase() === lowerAutoHex));
+    autoColorCustomInput.value = settings.autoColorHex || '#3b82f6';
+
+    toggleReqCols.checked = settings.requiredColsEnabled;
+    reqColsControls.classList.toggle('is-disabled', !settings.requiredColsEnabled);
+    if (document.activeElement !== reqColsInput) {
+      reqColsInput.value = settings.requiredColsSpec || '';
+    }
+    reqShortcutBadge.textContent = nextRowLabel;
+    renderReqPreviewChips();
+
     togglePeek.checked = settings.peekModeEnabled;
     peekControls.classList.toggle('is-disabled', !settings.peekModeEnabled);
     for (const btn of peekKeyPills.querySelectorAll('button')) {
@@ -298,9 +366,13 @@
     toggleQuickCopy.checked = settings.quickCopyEnabled;
 
     // Settings tab
-    if (!isRecording) {
+    if (recordingTarget !== 'focus') {
       renderKeycaps(recorderKeys, settings.shortcut);
       recorderState.textContent = 'Click to change';
+    }
+    if (recordingTarget !== 'nextRow') {
+      renderKeycaps(nextRowRecorderKeys, settings.nextRowShortcut);
+      nextRowRecorderState.textContent = 'Click to change';
     }
     toggleBorder.checked = settings.showActiveBorder;
     thicknessRow.classList.toggle('is-disabled', !settings.showActiveBorder);
@@ -372,7 +444,7 @@
       Object.entries(panels).forEach(([k, el]) => {
         el.classList.toggle('is-active', k === tab);
       });
-      if (isRecording && tab !== 'settings') stopRecording();
+      if (recordingTarget && tab !== 'settings') stopRecording();
     });
   });
 
@@ -391,6 +463,18 @@
   });
 
   // Entry Tools
+  toggleAutoColor.addEventListener('change', () => savePatch({ autoColorEnabled: toggleAutoColor.checked }));
+  autoScopeBtns.forEach((btn) => btn.addEventListener('click', () => savePatch({ autoColorScope: btn.dataset.scope })));
+  autoColorDots.forEach((btn) => btn.addEventListener('click', () => savePatch({ autoColorHex: btn.dataset.color })));
+  autoColorCustomInput.addEventListener('input', () => {
+    if (/^#[0-9a-fA-F]{6}$/.test(autoColorCustomInput.value)) savePatch({ autoColorHex: autoColorCustomInput.value });
+  });
+
+  toggleReqCols.addEventListener('change', () => savePatch({ requiredColsEnabled: toggleReqCols.checked }));
+  reqColsInput.addEventListener('input', () => savePatch({ requiredColsSpec: reqColsInput.value }));
+  resetReqProgressBtn.addEventListener('click', () => sendToActiveSheet('SHEETFOCUS_CLEAR_REQUIRED_PROGRESS'));
+  skipRowNowBtn.addEventListener('click', () => sendToActiveSheet('SHEETFOCUS_SKIP_ROW'));
+
   togglePeek.addEventListener('change', () => savePatch({ peekModeEnabled: togglePeek.checked }));
   toggleRuler.addEventListener('change', () => savePatch({ rulerEnabled: toggleRuler.checked }));
   rulerHeightSlider.addEventListener('input', () => {
@@ -418,39 +502,84 @@
   toggleCellBadge.addEventListener('change', () => savePatch({ showCellBadge: toggleCellBadge.checked }));
   toggleToasts.addEventListener('change', () => savePatch({ showToasts: toggleToasts.checked }));
 
-  // Shortcut Recorder
-  function startRecording() {
-    isRecording = true;
-    shortcutRecorderBtn.classList.add('is-recording');
-    recorderKeys.innerHTML = '<span style="color:#94a3b8;font-size:11.5px">Press keys…</span>';
-    recorderState.textContent = 'Esc to cancel';
-    recorderFeedback.className = 'recorder-feedback';
-    recorderFeedback.textContent = 'Hold Alt, Ctrl, or Cmd and press any key (e.g. Alt+F, Ctrl+Shift+H).';
+  // Dual Shortcut Recorders (Focus Toggle + Skip Next Row)
+  function getRecorderEls(target) {
+    if (target === 'nextRow') {
+      return {
+        btn: nextRowRecorderBtn,
+        keys: nextRowRecorderKeys,
+        state: nextRowRecorderState,
+        feedback: nextRowRecorderFeedback,
+        current: settings.nextRowShortcut,
+        other: settings.shortcut,
+        field: 'nextRowShortcut'
+      };
+    }
+    return {
+      btn: shortcutRecorderBtn,
+      keys: recorderKeys,
+      state: recorderState,
+      feedback: recorderFeedback,
+      current: settings.shortcut,
+      other: settings.nextRowShortcut,
+      field: 'shortcut'
+    };
+  }
+
+  function startRecording(target) {
+    if (recordingTarget) stopRecording();
+    recordingTarget = target;
+    const ui = getRecorderEls(target);
+    ui.btn.classList.add('is-recording');
+    ui.keys.innerHTML = '<span style="color:#94a3b8;font-size:11.5px">Press keys…</span>';
+    ui.state.textContent = 'Esc to cancel';
+    ui.feedback.className = 'recorder-feedback';
+    ui.feedback.textContent = target === 'nextRow'
+      ? 'Press a unique modifier + key combo (e.g. Alt+Shift+N, Ctrl+Shift+Down).'
+      : 'Hold Alt, Ctrl, or Cmd and press any key (e.g. Alt+F, Ctrl+Shift+H).';
   }
 
   function stopRecording(feedbackText, feedbackTone = '') {
-    isRecording = false;
-    shortcutRecorderBtn.classList.remove('is-recording');
-    renderKeycaps(recorderKeys, settings.shortcut);
-    recorderState.textContent = 'Click to change';
+    if (!recordingTarget) return;
+    const ui = getRecorderEls(recordingTarget);
+    recordingTarget = null;
+    ui.btn.classList.remove('is-recording');
+    renderKeycaps(ui.keys, ui.current);
+    ui.state.textContent = 'Click to change';
     if (feedbackText) {
-      recorderFeedback.className = `recorder-feedback ${feedbackTone ? `is-${feedbackTone}` : ''}`;
-      recorderFeedback.textContent = feedbackText;
+      ui.feedback.className = `recorder-feedback ${feedbackTone ? `is-${feedbackTone}` : ''}`;
+      ui.feedback.textContent = feedbackText;
     }
   }
 
   shortcutRecorderBtn.addEventListener('click', () => {
-    if (isRecording) stopRecording('Cancelled — keeping previous shortcut.', '');
-    else startRecording();
+    if (recordingTarget === 'focus') stopRecording('Cancelled — keeping previous shortcut.', '');
+    else startRecording('focus');
+  });
+
+  nextRowRecorderBtn.addEventListener('click', () => {
+    if (recordingTarget === 'nextRow') stopRecording('Cancelled — keeping previous shortcut.', '');
+    else startRecording('nextRow');
   });
 
   resetShortcutBtn.addEventListener('click', () => {
     savePatch({ shortcut: { ...Config.DEFAULT_SHORTCUT } });
-    stopRecording('Reset to default shortcut: Alt+S', 'ok');
+    if (recordingTarget === 'focus') stopRecording();
+    renderKeycaps(recorderKeys, settings.shortcut);
+    recorderFeedback.className = 'recorder-feedback is-ok';
+    recorderFeedback.textContent = 'Reset to default shortcut: Alt+S';
+  });
+
+  resetNextRowBtn.addEventListener('click', () => {
+    savePatch({ nextRowShortcut: { ...Config.DEFAULT_NEXT_ROW_SHORTCUT } });
+    if (recordingTarget === 'nextRow') stopRecording();
+    renderKeycaps(nextRowRecorderKeys, settings.nextRowShortcut);
+    nextRowRecorderFeedback.className = 'recorder-feedback is-ok';
+    nextRowRecorderFeedback.textContent = 'Reset to default shortcut: Alt+Shift+N';
   });
 
   window.addEventListener('keydown', (e) => {
-    if (!isRecording) return;
+    if (!recordingTarget) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -459,27 +588,29 @@
       return;
     }
 
+    const ui = getRecorderEls(recordingTarget);
+
     if (Config.isModifierOnlyKey(e.key)) {
       const held = [];
       if (e.ctrlKey) held.push('Ctrl');
       if (e.altKey) held.push('Alt');
       if (e.metaKey) held.push('Cmd');
       if (e.shiftKey) held.push('Shift');
-      recorderKeys.innerHTML = held
+      ui.keys.innerHTML = held
         .map((p) => `<kbd class="kbd">${p}</kbd>`)
         .join('<span class="kbd-plus">+</span>') + '<span class="kbd-plus">+</span><span style="color:#64748b;font-size:11px">…</span>';
       return;
     }
 
     const candidate = Config.eventToShortcut(e);
-    const check = Config.validateShortcut(candidate);
+    const check = Config.validateShortcut(candidate, ui.other);
     if (!check.ok) {
-      recorderFeedback.className = 'recorder-feedback is-error';
-      recorderFeedback.textContent = check.message;
+      ui.feedback.className = 'recorder-feedback is-error';
+      ui.feedback.textContent = check.message;
       return;
     }
 
-    savePatch({ shortcut: candidate });
+    savePatch({ [ui.field]: candidate });
     stopRecording(check.message, check.level);
   }, true);
 
