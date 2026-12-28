@@ -1184,15 +1184,8 @@
   function applyThemeVars() {
     const primaryHex = settings.color || '#10b981';
     const driftHex = settings.anchorDriftColor || '#f59e0b';
-    const autoHex = settings.autoColorHex || '#3b82f6';
     const useDrift = isDrifted && settings.anchorEnabled && settings.anchorColorShift;
-
-    let liveHex = primaryHex;
-    if (useDrift) {
-      liveHex = driftHex;
-    } else if (settings.autoColorEnabled) {
-      liveHex = autoHex;
-    }
+    const liveHex = useDrift ? driftHex : primaryHex;
 
     const liveRing = Config.getAccentBorderColor(liveHex);
     const fillAlpha = settings.opacity;
@@ -1213,9 +1206,9 @@
 
     host.style.setProperty('--sf-dim', `rgba(15, 23, 42, ${settings.dimOpacity})`);
     host.style.setProperty('--sf-border-w', `${settings.borderThickness}px`);
-    host.style.setProperty('--sf-pill-border', Config.hexToRgba(primaryHex, 0.52));
-    host.style.setProperty('--sf-pill-glow', Config.hexToRgba(primaryHex, 0.32));
-    host.style.setProperty('--sf-pill-chip', Config.hexToRgba(primaryHex, 0.22));
+    host.style.setProperty('--sf-pill-border', Config.hexToRgba(liveHex, 0.52));
+    host.style.setProperty('--sf-pill-glow', Config.hexToRgba(liveHex, 0.32));
+    host.style.setProperty('--sf-pill-chip', Config.hexToRgba(liveHex, 0.22));
 
     host.style.setProperty('--sf-ruler-h', `${settings.rulerHeight}px`);
     host.style.setProperty('--sf-ruler-fill', Config.hexToRgba(primaryHex, settings.rulerOpacity));
@@ -1776,15 +1769,15 @@
     let showCol = false;
     let showDim = false;
 
-    if (settings.autoColorEnabled) {
-      showRow = settings.autoColorScope === 'row' || settings.autoColorScope === 'both';
-      showCol = settings.autoColorScope === 'col' || settings.autoColorScope === 'both';
-      showDim = false;
-    } else {
+    if (settings.focusActive || isPeeking) {
       const mode = settings.mode;
       showRow = mode === 'crosshair' || mode === 'row' || mode === 'spotlight';
       showCol = mode === 'crosshair' || mode === 'col' || mode === 'spotlight';
       showDim = mode === 'spotlight';
+    } else if (settings.autoColorEnabled) {
+      showRow = settings.autoColorScope === 'row' || settings.autoColorScope === 'both';
+      showCol = settings.autoColorScope === 'col' || settings.autoColorScope === 'both';
+      showDim = false;
     }
 
     setBox(bandRowLeft, 0, y1, x1, cellH, showRow);
@@ -2852,6 +2845,19 @@
     if (message.type === 'SHEETFOCUS_SET_COMPACT') {
       setCompactPill(Boolean(message.compact), false);
       sendResponse({ ok: true, compactPill: settings.compactPill });
+      return false;
+    }
+    if (message.type === 'SHEETFOCUS_APPLY_STYLE') {
+      const stylePatch = {};
+      if (typeof message.color === 'string') {
+        stylePatch.color = message.color;
+        stylePatch.autoColorHex = message.color;
+      }
+      if (typeof message.mode === 'string') stylePatch.mode = message.mode;
+      if (typeof message.autoColorScope === 'string') stylePatch.autoColorScope = message.autoColorScope;
+      if (typeof message.opacity === 'number') stylePatch.opacity = message.opacity;
+      applyIncomingSettings({ ...settings, ...stylePatch }, false);
+      sendResponse({ ok: true });
       return false;
     }
     if (message.type === 'SHEETFOCUS_CLEAR_VALIDATION_CACHE') {

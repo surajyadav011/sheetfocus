@@ -123,6 +123,12 @@
   ];
   const COLS = ['A', 'B', 'C', 'D', 'E'];
 
+  function applyUnifiedColor(hex) {
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+    savePatch({ color: hex, autoColorHex: hex });
+    sendToActiveSheet('SHEETFOCUS_APPLY_STYLE', { color: hex });
+  }
+
   function buildSwatches() {
     const customLabel = swatchRow.querySelector('.swatch-custom');
     for (const preset of Config.COLOR_PRESETS) {
@@ -132,7 +138,7 @@
       btn.dataset.hex = preset.hex.toLowerCase();
       btn.title = preset.name;
       btn.style.setProperty('--sw-color', preset.hex);
-      btn.addEventListener('click', () => savePatch({ color: preset.hex }));
+      btn.addEventListener('click', () => applyUnifiedColor(preset.hex));
       swatchRow.insertBefore(btn, customLabel);
     }
   }
@@ -194,7 +200,7 @@
     let showDim = false;
 
     if (active) {
-      if (settings.autoColorEnabled) {
+      if (!settings.focusActive && settings.autoColorEnabled) {
         showRow = settings.autoColorScope === 'row' || settings.autoColorScope === 'both';
         showCol = settings.autoColorScope === 'col' || settings.autoColorScope === 'both';
       } else {
@@ -322,7 +328,7 @@
 
   function renderUI() {
     const focusHex = settings.color || '#10b981';
-    const liveHex = settings.autoColorEnabled ? (settings.autoColorHex || '#3b82f6') : focusHex;
+    const liveHex = focusHex;
     const ringHex = Config.getAccentBorderColor(liveHex);
     const shortcutLabel = Config.formatShortcut(settings.shortcut);
     const nextRowLabel = Config.formatShortcut(settings.nextRowShortcut);
@@ -389,9 +395,9 @@
     toggleAutoColor.checked = settings.autoColorEnabled;
     autoColorControls.classList.toggle('is-disabled', !settings.autoColorEnabled);
     autoScopeBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.scope === settings.autoColorScope));
-    const lowerAutoHex = (settings.autoColorHex || '#3b82f6').toLowerCase();
+    const lowerAutoHex = (settings.color || '#10b981').toLowerCase();
     autoColorDots.forEach((b) => b.classList.toggle('is-selected', b.dataset.color.toLowerCase() === lowerAutoHex));
-    autoColorCustomInput.value = settings.autoColorHex || '#3b82f6';
+    autoColorCustomInput.value = settings.color || '#10b981';
 
     toggleValidation.checked = settings.validationEnabled;
     validationControls.classList.toggle('is-disabled', !settings.validationEnabled);
@@ -522,13 +528,22 @@
   });
 
   // Focus & Style
-  modeCards.forEach((card) => card.addEventListener('click', () => savePatch({ mode: card.dataset.mode })));
-  customColorInput.addEventListener('input', () => {
-    if (/^#[0-9a-fA-F]{6}$/.test(customColorInput.value)) savePatch({ color: customColorInput.value });
-  });
+  modeCards.forEach((card) => card.addEventListener('click', () => {
+    const mode = card.dataset.mode;
+    const scopeMap = { crosshair: 'both', row: 'row', col: 'col' };
+    const patch = { mode };
+    if (settings.autoColorEnabled && scopeMap[mode]) {
+      patch.autoColorScope = scopeMap[mode];
+    }
+    savePatch(patch);
+    sendToActiveSheet('SHEETFOCUS_APPLY_STYLE', patch);
+  }));
+  customColorInput.addEventListener('input', () => applyUnifiedColor(customColorInput.value));
   opacitySlider.addEventListener('input', () => {
+    const opacity = Number(opacitySlider.value) / 100;
     syncSliderFill(opacitySlider);
-    savePatch({ opacity: Number(opacitySlider.value) / 100 });
+    savePatch({ opacity });
+    sendToActiveSheet('SHEETFOCUS_APPLY_STYLE', { opacity });
   });
   dimSlider.addEventListener('input', () => {
     syncSliderFill(dimSlider);
@@ -537,11 +552,15 @@
 
   // Entry Tools
   toggleAutoColor.addEventListener('change', () => savePatch({ autoColorEnabled: toggleAutoColor.checked }));
-  autoScopeBtns.forEach((btn) => btn.addEventListener('click', () => savePatch({ autoColorScope: btn.dataset.scope })));
-  autoColorDots.forEach((btn) => btn.addEventListener('click', () => savePatch({ autoColorHex: btn.dataset.color })));
-  autoColorCustomInput.addEventListener('input', () => {
-    if (/^#[0-9a-fA-F]{6}$/.test(autoColorCustomInput.value)) savePatch({ autoColorHex: autoColorCustomInput.value });
-  });
+  autoScopeBtns.forEach((btn) => btn.addEventListener('click', () => {
+    const scope = btn.dataset.scope;
+    const modeMap = { both: 'crosshair', row: 'row', col: 'col' };
+    const patch = { autoColorScope: scope, mode: modeMap[scope] || settings.mode };
+    savePatch(patch);
+    sendToActiveSheet('SHEETFOCUS_APPLY_STYLE', patch);
+  }));
+  autoColorDots.forEach((btn) => btn.addEventListener('click', () => applyUnifiedColor(btn.dataset.color)));
+  autoColorCustomInput.addEventListener('input', () => applyUnifiedColor(autoColorCustomInput.value));
 
   toggleValidation.addEventListener('change', () => savePatch({ validationEnabled: toggleValidation.checked }));
   valTypeSelect.addEventListener('change', syncValDigitsField);
