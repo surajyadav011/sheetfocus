@@ -321,15 +321,16 @@
   }
 
   function renderUI() {
-    const hex = settings.autoColorEnabled ? (settings.autoColorHex || '#3b82f6') : (settings.color || '#10b981');
-    const ringHex = Config.getAccentBorderColor(hex);
+    const focusHex = settings.color || '#10b981';
+    const liveHex = settings.autoColorEnabled ? (settings.autoColorHex || '#3b82f6') : focusHex;
+    const ringHex = Config.getAccentBorderColor(liveHex);
     const shortcutLabel = Config.formatShortcut(settings.shortcut);
     const nextRowLabel = Config.formatShortcut(settings.nextRowShortcut);
 
-    document.documentElement.style.setProperty('--accent', hex);
-    document.documentElement.style.setProperty('--accent-fill', Config.hexToRgba(hex, settings.opacity));
-    document.documentElement.style.setProperty('--accent-edge', Config.hexToRgba(hex, Math.min(0.75, settings.opacity + 0.25)));
-    document.documentElement.style.setProperty('--accent-glow', Config.hexToRgba(hex, 0.30));
+    document.documentElement.style.setProperty('--accent', liveHex);
+    document.documentElement.style.setProperty('--accent-fill', Config.hexToRgba(liveHex, settings.opacity));
+    document.documentElement.style.setProperty('--accent-edge', Config.hexToRgba(liveHex, Math.min(0.75, settings.opacity + 0.25)));
+    document.documentElement.style.setProperty('--accent-glow', Config.hexToRgba(liveHex, 0.30));
     document.documentElement.style.setProperty('--ring-color', ringHex);
     document.documentElement.style.setProperty('--dim-fill', `rgba(2, 6, 23, ${Math.min(0.62, settings.dimOpacity + 0.14)})`);
     document.documentElement.style.setProperty('--preview-ring-w', `${Math.min(3, settings.borderThickness)}px`);
@@ -363,13 +364,13 @@
     }
     renderKeycaps(ctaKeycaps, settings.shortcut);
 
-    // Modes & Colors
+    // Modes & Colors (always reflect Focus Mode color in Focus tab swatches)
     modeCards.forEach((c) => c.classList.toggle('is-selected', c.dataset.mode === settings.mode));
-    const lowerHex = hex.toLowerCase();
-    hexReadout.textContent = hex.toUpperCase();
-    customColorInput.value = hex;
+    const lowerFocusHex = focusHex.toLowerCase();
+    hexReadout.textContent = focusHex.toUpperCase();
+    customColorInput.value = focusHex;
     for (const sw of swatchRow.querySelectorAll('.swatch')) {
-      sw.classList.toggle('is-selected', sw.dataset.hex === lowerHex);
+      sw.classList.toggle('is-selected', sw.dataset.hex === lowerFocusHex);
     }
 
     // Sliders
@@ -459,11 +460,16 @@
   function savePatch(patch) {
     settings = Config.sanitizeSettings({ ...settings, ...patch });
     renderUI();
-    STORAGE_AREA.set(patch, () => {
-      try {
-        chrome.runtime.sendMessage({ type: 'FOCUS_CELL_BADGE_SYNC', settings });
-      } catch (_) {}
-    });
+    try {
+      STORAGE_AREA.set(patch, () => {
+        void chrome.runtime.lastError;
+        try {
+          chrome.runtime.sendMessage({ type: 'FOCUS_CELL_BADGE_SYNC', settings }, () => {
+            void chrome.runtime.lastError;
+          });
+        } catch (_) {}
+      });
+    } catch (_) {}
   }
 
   function sendToActiveSheet(type, extra = {}) {
@@ -539,7 +545,7 @@
 
   toggleValidation.addEventListener('change', () => savePatch({ validationEnabled: toggleValidation.checked }));
   valTypeSelect.addEventListener('change', syncValDigitsField);
-  valAddRuleBtn.addEventListener('click', () => {
+  function addValidationRuleFromForm() {
     const col = valColInput.value.trim().toUpperCase();
     if (!/^[A-Z]{1,3}$/.test(col)) {
       valFeedback.className = 'val-feedback is-error';
@@ -547,7 +553,14 @@
       valColInput.focus();
       return;
     }
+    const existing = Array.isArray(settings.validationRules) ? settings.validationRules : [];
     const type = valTypeSelect.value;
+    const isReplacing = existing.some((r) => r.col === col && r.type === type);
+    if (!isReplacing && existing.length >= 20) {
+      valFeedback.className = 'val-feedback is-error';
+      valFeedback.textContent = 'Maximum 20 rules reached — remove one first.';
+      return;
+    }
     const rawDigits = Number(valDigitsInput.value);
     const digits = (type === 'number' || type === 'phone') && Number.isFinite(rawDigits) && rawDigits > 0
       ? Math.min(30, Math.round(rawDigits))
@@ -563,8 +576,6 @@
     });
     if (!rule) return;
 
-    const existing = Array.isArray(settings.validationRules) ? settings.validationRules : [];
-    // Replace rule if same column + same type already exists
     const filtered = existing.filter((r) => !(r.col === rule.col && r.type === rule.type));
     savePatch({
       validationEnabled: true,
@@ -574,7 +585,17 @@
     valColInput.value = '';
     valLabelInput.value = '';
     valFeedback.className = 'val-feedback is-ok';
-    valFeedback.textContent = `Added: ${Config.describeValidationRule(rule)}`;
+    valFeedback.textContent = `${isReplacing ? 'Updated' : 'Added'}: ${Config.describeValidationRule(rule)}`;
+  }
+
+  valAddRuleBtn.addEventListener('click', addValidationRuleFromForm);
+  [valColInput, valDigitsInput, valLabelInput].forEach((el) => {
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addValidationRuleFromForm();
+      }
+    });
   });
   valClearDupesBtn.addEventListener('click', () => sendToActiveSheet('SHEETFOCUS_CLEAR_VALIDATION_CACHE'));
 

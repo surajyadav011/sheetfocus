@@ -409,7 +409,7 @@
         return { ok: true };
       }
 
-      const numRe = /^[+-]?(\d{1,3}(,\d{3})*|\d+)(\.\d+)?$/;
+      const numRe = /^[+-]?((\d{1,3}(,\d{3})*|\d+)(\.\d+)?|\.\d+)$/;
       if (!numRe.test(value)) {
         const alpha = value.match(/[a-zA-Z]/);
         return {

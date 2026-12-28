@@ -120,6 +120,8 @@ assert.equal(C.validateCellValue('98765a3210', numRule10).code, 'non_digit');
 
 const numAny = C.sanitizeValidationRule({ col: 'C', type: 'number', digits: 0, label: 'Amount' });
 assert.equal(C.validateCellValue('1,250.50', numAny).ok, true);
+assert.equal(C.validateCellValue('.5', numAny).ok, true);
+assert.equal(C.validateCellValue('-.25', numAny).ok, true);
 assert.equal(C.validateCellValue('Rs100', numAny).code, 'not_number');
 
 const phoneRule = C.sanitizeValidationRule({ col: 'B', type: 'phone', digits: 10, label: 'Phone' });

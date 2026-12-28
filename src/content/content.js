@@ -37,6 +37,7 @@
 
   // Smart Data Validation state (local session cache — zero sheet mutation)
   const seenValuesByCol = new Map(); // col -> Map(normalizedVal -> firstCell)
+  const cellValuesByAddr = new Map(); // cellAddr -> { col, key } (prevents false-positive duplicates on edit)
   let validationDebounceTimer = null;
   let valPopupTimer = null;
   let lastValidationIssueKey = '';
@@ -1228,7 +1229,6 @@
     applyThemeVars();
 
     const shortcutLabel = Config.formatShortcut(settings.shortcut);
-    const showPill = Boolean(settings.showFloatingPill);
     const active = isOverlayWanted();
 
     const pillVisible = Boolean(settings.showFloatingPill);
@@ -1336,11 +1336,18 @@
   function persistSettings(patch) {
     settings = Config.sanitizeSettings({ ...settings, ...patch });
     updatePillUI();
-    STORAGE_AREA.set(patch, () => {
-      try {
-        chrome.runtime.sendMessage({ type: 'FOCUS_CELL_BADGE_SYNC', settings });
-      } catch (_) {}
-    });
+    try {
+      STORAGE_AREA.set(patch, () => {
+        void chrome.runtime.lastError;
+        try {
+          chrome.runtime.sendMessage({ type: 'FOCUS_CELL_BADGE_SYNC', settings }, () => {
+            void chrome.runtime.lastError;
+          });
+        } catch (_) {}
+      });
+    } catch (_) {
+      // Extension context may have been reloaded; ignore cleanly until page refresh
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1449,9 +1456,26 @@
 
   function recordSeenValue(col, cell, rawValue) {
     const val = cleanCellText(rawValue);
-    if (!val) return;
     const map = getSeenMapForCol(col);
+
+    // If this cell previously held a different value, release its old key so re-use isn't a false duplicate
+    const prev = cellValuesByAddr.get(cell);
+    if (prev && prev.col === col && map.get(prev.key) === cell) {
+      map.delete(prev.key);
+    }
+
+    if (!val) {
+      cellValuesByAddr.delete(cell);
+      return;
+    }
+
     const key = val.toLowerCase();
+    cellValuesByAddr.set(cell, { col, key });
+    if (cellValuesByAddr.size > 2000) {
+      const oldestCell = cellValuesByAddr.keys().next().value;
+      cellValuesByAddr.delete(oldestCell);
+    }
+
     if (!map.has(key)) {
       if (map.size > 1000) {
         const oldest = map.keys().next().value;
@@ -1459,6 +1483,19 @@
       }
       map.set(key, cell);
     }
+  }
+
+  function cancelValidationDebounce() {
+    if (validationDebounceTimer) {
+      clearTimeout(validationDebounceTimer);
+      validationDebounceTimer = null;
+    }
+  }
+
+  function clearValidationCaches() {
+    seenValuesByCol.clear();
+    cellValuesByAddr.clear();
+    cancelValidationDebounce();
   }
 
   function showValidationPopup(cellAddr, result, duration = 3600) {
@@ -1484,6 +1521,7 @@
   }
 
   function hideValidationPopup() {
+    cancelValidationDebounce();
     if (valPopupTimer) {
       clearTimeout(valPopupTimer);
       valPopupTimer = null;
@@ -1522,8 +1560,8 @@
       }
       showValidationPopup(parsed.cell, firstFailure, options.live ? 2600 : 3800);
     } else {
-      // Valid value: record for duplicate tracking on commit & clear warning popup!
-      if (!options.live && cleanVal) {
+      // Valid value: record for duplicate tracking on commit (including releasing old key on clear)
+      if (!options.live) {
         recordSeenValue(parsed.col, parsed.cell, cleanVal);
       }
       if (lastValidationIssueKey.startsWith(`${parsed.cell}:`)) {
@@ -1548,9 +1586,34 @@
     }, 220);
   }
 
-  // ---------------------------------------------------------------------------
-  // Active Cell Name Box Tracking
-  // ---------------------------------------------------------------------------
+  function isExternalUiInputFocused() {
+    const el = document.activeElement;
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  }
+
+  function isCellEditorFocused() {
+    const editor = document.querySelector('#waffle-rich-text-editor');
+    if (!editor) return false;
+    return document.activeElement === editor || editor.contains(document.activeElement);
+  }
+
+  function clampPillIntoViewport() {
+    if (!pill.style.left || pill.style.transform !== 'none') return;
+    const maxLeft = Math.max(8, window.innerWidth - pill.offsetWidth - 8);
+    const maxTop = Math.max(6, window.innerHeight - pill.offsetHeight - 8);
+    const curLeft = parseFloat(pill.style.left) || 8;
+    const curTop = parseFloat(pill.style.top) || 10;
+    pill.style.left = `${Math.min(maxLeft, Math.max(8, curLeft))}px`;
+    pill.style.top = `${Math.min(maxTop, Math.max(6, curTop))}px`;
+  }
+
+  function endPillDrag() {
+    if (!pillDragState) return;
+    pillDragState = null;
+    pill.classList.remove('is-dragging');
+  }
   function readActiveCellLabel() {
     const nb = document.getElementById('t-name-box');
     if (!nb) return '';
@@ -1562,6 +1625,7 @@
   function syncActiveCellState() {
     const next = readActiveCellLabel();
     if (next === lastActiveCellLabel) return false;
+    cancelValidationDebounce();
     lastActiveCellLabel = next;
     lastActiveParsed = Config.parseCellAddress(next);
     updatePillUI();
@@ -2355,33 +2419,38 @@
       cancelPeekTimer();
     }
 
-    // 6. Smart Data Validation on commit (captures value right before Enter/Tab/Arrow moves cell!)
+    // 6. Smart Data Validation on commit (ignore Sheets modal inputs like Name Box / Find bar)
+    const externalInputFocused = isExternalUiInputFocused();
     if (
       settings.validationEnabled &&
+      !externalInputFocused &&
       !e.ctrlKey && !e.altKey && !e.metaKey &&
       (e.key === 'Enter' || e.key === 'Tab' || e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
     ) {
+      cancelValidationDebounce();
       const current = Config.parseCellAddress(readActiveCellLabel() || lastActiveCellLabel);
       if (current) {
+        const isCommitKey = e.key === 'Enter' || e.key === 'Tab' || isCellEditorFocused();
         const liveVal = readActiveCellValue();
-        validateCellAgainstRules(current, liveVal, { live: false });
+        // Avoid blank-cell spam when simply arrow-browsing over empty rows
+        if (isCommitKey || liveVal) {
+          validateCellAgainstRules(current, liveVal, { live: false });
+        }
       }
     }
 
     // 6b. Required Columns Gate check (captures live value before Sheets commits on Enter/Tab!)
     if (
       settings.requiredColsEnabled &&
+      !externalInputFocused &&
       !gateJumping &&
       !e.ctrlKey && !e.altKey && !e.metaKey &&
       (e.key === 'Enter' || e.key === 'Tab' || e.key === 'ArrowDown')
     ) {
       const current = Config.parseCellAddress(readActiveCellLabel() || lastActiveCellLabel);
       const liveVal = readActiveCellValue();
-      if (current) {
-        // Note: on Delete/Backspace elsewhere we clear; on Enter/Tab/ArrowDown evaluate gate
-        if (e.key === 'Enter' || e.key === 'Tab' || e.key === 'ArrowDown') {
-          enforceRequiredGateAfterCommit(current, liveVal, e.key);
-        }
+      if (current && Number.isFinite(Number(current.row)) && Number(current.row) >= 1) {
+        enforceRequiredGateAfterCommit(current, liveVal, e.key);
       }
     }
 
@@ -2389,6 +2458,7 @@
     if (
       settings.anchorEnabled &&
       settings.anchorAutoTrack &&
+      !externalInputFocused &&
       (!anchorInfo || !anchorInfo.pinned) &&
       !e.ctrlKey && !e.altKey && !e.metaKey
     ) {
@@ -2405,12 +2475,19 @@
 
     // 8. Clear completion flag when user hits Delete/Backspace on a required cell
     if (
-      settings.requiredColsEnabled &&
+      (settings.requiredColsEnabled || settings.validationEnabled) &&
+      !externalInputFocused &&
       (e.key === 'Backspace' || e.key === 'Delete') &&
       !e.ctrlKey && !e.metaKey &&
       lastActiveParsed
     ) {
-      setTimeout(syncCurrentCellCompletionFromFormulaBar, 60);
+      if (settings.requiredColsEnabled) {
+        setTimeout(syncCurrentCellCompletionFromFormulaBar, 60);
+      }
+      if (settings.validationEnabled && !isCellEditorFocused()) {
+        // Clearing whole cell in non-edit mode releases duplicate tracking cleanly
+        recordSeenValue(lastActiveParsed.col, lastActiveParsed.cell, '');
+      }
     }
 
     // 9. Follow navigation keys while overlay is visible
@@ -2440,12 +2517,14 @@
 
   window.addEventListener('blur', () => {
     endPeek();
+    endPillDrag();
     hideRuler();
   });
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       endPeek();
+      endPillDrag();
       hideRuler();
     }
   });
@@ -2536,6 +2615,7 @@
   }, { capture: true, passive: true });
 
   window.addEventListener('resize', () => {
+    clampPillIntoViewport();
     if (!settings.extensionEnabled) {
       hideRuler({ clearPointer: true });
       return;
@@ -2588,9 +2668,13 @@
 
   function setCompactPill(nextCompact, persist = true) {
     const val = Boolean(nextCompact);
-    settings = Config.sanitizeSettings({ ...settings, compactPill: val });
-    updatePillUI();
-    if (persist) persistSettings({ compactPill: val });
+    if (persist) {
+      persistSettings({ compactPill: val });
+    } else {
+      settings = Config.sanitizeSettings({ ...settings, compactPill: val });
+      updatePillUI();
+    }
+    requestAnimationFrame(clampPillIntoViewport);
   }
 
   collapseBtn.addEventListener('click', (e) => {
@@ -2613,6 +2697,7 @@
     pill.style.transform = 'none';
     pill.style.left = `${rect.left}px`;
     pill.style.top = `${rect.top}px`;
+    bubbleBtn.setPointerCapture?.(e.pointerId);
   });
 
   bubbleBtn.addEventListener('click', (e) => {
@@ -2642,11 +2727,8 @@
     grip.setPointerCapture?.(e.pointerId);
   });
 
-  window.addEventListener('pointerup', () => {
-    if (!pillDragState) return;
-    pillDragState = null;
-    pill.classList.remove('is-dragging');
-  }, true);
+  window.addEventListener('pointerup', endPillDrag, true);
+  window.addEventListener('pointercancel', endPillDrag, true);
 
   // ---------------------------------------------------------------------------
   // Storage & Runtime Message Sync
@@ -2665,8 +2747,13 @@
       hideValidationPopup();
     }
 
-    if (!settings.validationEnabled) {
+    if (!settings.validationEnabled || !Array.isArray(settings.validationRules) || !settings.validationRules.length) {
       hideValidationPopup();
+    }
+
+    if (!settings.requiredColsEnabled && gateTimer) {
+      clearTimeout(gateTimer);
+      gateTimer = null;
     }
 
     if (!settings.anchorEnabled) {
@@ -2768,7 +2855,7 @@
       return false;
     }
     if (message.type === 'SHEETFOCUS_CLEAR_VALIDATION_CACHE') {
-      seenValuesByCol.clear();
+      clearValidationCaches();
       hideValidationPopup();
       showToast('Duplicate memory cleared', 'off', 1100);
       sendResponse({ ok: true });
