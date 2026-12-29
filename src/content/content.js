@@ -18,6 +18,7 @@
   let lastPointerY = null;
   let lastPointerX = null;
   let lastCellRect = null;
+  let lastDetectedCellAddress = '';
   let lastActiveCellLabel = '';
   let lastActiveParsed = null; // { col, row, cell }
 
@@ -2107,7 +2108,7 @@
     }
     const surface = findGridSurface();
     if (!surface || surface.clipRect.width < 40 || surface.clipRect.height < 40) return;
-    renderFocusLayer(resolvePinnedFocusRect(), surface.clipRect);
+    renderFocusLayer(resolvePinnedFocusRect(surface), surface.clipRect);
   }
 
   function captureFocusScrollSnapshot(surface) {
@@ -2120,20 +2121,37 @@
       }
       if (el === document.body) break;
     }
-    return { windowX: window.scrollX, windowY: window.scrollY, ancestors };
+    return {
+      windowX: window.scrollX,
+      windowY: window.scrollY,
+      canvasLeft: surface?.canvasRect?.left || 0,
+      canvasTop: surface?.canvasRect?.top || 0,
+      ancestors
+    };
   }
 
-  function resolvePinnedFocusRect() {
-    if (!lockedFocusRect || !lockedFocusScrollSnapshot) return lockedFocusRect;
+  function getPinnedScrollOffset() {
+    if (!lockedFocusScrollSnapshot) return { x: 0, y: 0 };
     const snapshot = lockedFocusScrollSnapshot;
-    let dx = window.scrollX - snapshot.windowX;
-    let dy = window.scrollY - snapshot.windowY;
+    let x = window.scrollX - snapshot.windowX;
+    let y = window.scrollY - snapshot.windowY;
     for (const entry of snapshot.ancestors) {
       if (!entry.el || !entry.el.isConnected) continue;
-      dx += entry.el.scrollLeft - entry.left;
-      dy += entry.el.scrollTop - entry.top;
+      x += entry.el.scrollLeft - entry.left;
+      y += entry.el.scrollTop - entry.top;
     }
-    return { ...lockedFocusRect, left: lockedFocusRect.left - dx, top: lockedFocusRect.top - dy };
+    return { x, y };
+  }
+
+  function resolvePinnedFocusRect(surface) {
+    if (!lockedFocusRect) return null;
+    if (!lockedFocusScrollSnapshot) return { ...lockedFocusRect };
+    const offset = getPinnedScrollOffset();
+    const canvasDeltaX = surface ? surface.canvasRect.left - lockedFocusScrollSnapshot.canvasLeft : 0;
+    const canvasDeltaY = surface ? surface.canvasRect.top - lockedFocusScrollSnapshot.canvasTop : 0;
+    const leftShift = Math.abs(canvasDeltaX) > 0.5 ? canvasDeltaX : -offset.x;
+    const topShift = Math.abs(canvasDeltaY) > 0.5 ? canvasDeltaY : -offset.y;
+    return { ...lockedFocusRect, left: lockedFocusRect.left + leftShift, top: lockedFocusRect.top + topShift };
   }
 
   // ---------------------------------------------------------------------------
@@ -2536,11 +2554,11 @@
 
     // Focus captures one cell. Auto Color keeps scanning and following the current selection.
     const needsFocusCapture = Boolean(settings.focusActive && !lockedFocusRect);
-    const needLiveScan = Boolean(options.captureLock) || isFollowWanted() || needsFocusCapture;
+    const needLiveScan = Boolean(options.captureLock) || isFollowWanted() || settings.focusActive || needsFocusCapture;
     if (!needLiveScan) {
       hideAutoOverlay();
       if (settings.focusActive && lockedFocusRect) {
-        renderFocusLayer(resolvePinnedFocusRect(), surface.clipRect);
+        renderFocusLayer(resolvePinnedFocusRect(surface), surface.clipRect);
         return true;
       }
       hideFocusOverlay();
@@ -2559,16 +2577,38 @@
     }
 
     if (rect) {
+      const activeAddress = Config.parseCellAddress(lastActiveCellLabel)?.cell || lastActiveCellLabel;
+      if (
+        options.scroll && settings.focusActive && lockedFocusRect && lastCellRect &&
+        lastDetectedCellAddress && lastDetectedCellAddress === activeAddress
+      ) {
+        // Keep the pinned cell aligned with the grid when Sheets scrolls its canvas content.
+        // resolvePinnedFocusRect already applies the measurable canvas/ancestor translation.
+        // Subtract that expected movement from the active cell's observed movement so the same
+        // scroll delta is not applied twice (the old code did this when the canvas itself moved).
+        const pinned = resolvePinnedFocusRect(surface);
+        const scrollOffset = getPinnedScrollOffset();
+        const canvasDeltaX = surface.canvasRect.left - lockedFocusScrollSnapshot.canvasLeft;
+        const canvasDeltaY = surface.canvasRect.top - lockedFocusScrollSnapshot.canvasTop;
+        lockedFocusRect = Config.reconcilePinnedFocusRect(
+          pinned,
+          { x: rect.left - lastCellRect.left, y: rect.top - lastCellRect.top },
+          { x: canvasDeltaX, y: canvasDeltaY },
+          scrollOffset
+        );
+        lockedFocusScrollSnapshot = captureFocusScrollSnapshot(surface);
+      }
       lastCellRect = { ...rect };
+      lastDetectedCellAddress = activeAddress;
 
       if (settings.focusActive && (options.captureLock || !lockedFocusRect)) {
         lockedFocusRect = { ...rect };
         lockedFocusScrollSnapshot = captureFocusScrollSnapshot(surface);
         if (lastActiveCellLabel) lockedFocusCell = normalizeCellAddress(lastActiveCellLabel);
-        renderFocusLayer(resolvePinnedFocusRect(), surface.clipRect);
+        renderFocusLayer(resolvePinnedFocusRect(surface), surface.clipRect);
         updatePillUI();
       } else if (settings.focusActive && lockedFocusRect) {
-        renderFocusLayer(resolvePinnedFocusRect(), surface.clipRect);
+        renderFocusLayer(resolvePinnedFocusRect(surface), surface.clipRect);
       }
 
       if (isFollowWanted()) {
@@ -2580,11 +2620,12 @@
     }
 
     if (settings.focusActive && lockedFocusRect) {
-      renderFocusLayer(resolvePinnedFocusRect(), surface.clipRect);
+      renderFocusLayer(resolvePinnedFocusRect(surface), surface.clipRect);
     } else if (settings.focusActive) {
       hideFocusOverlay();
     }
     lastCellRect = null;
+    lastDetectedCellAddress = '';
     if (isFollowWanted()) hideAutoOverlay();
     return false;
   }
@@ -3009,11 +3050,11 @@
     isScrolling = true;
     viewport.classList.add('is-scrolling');
     if (scrollSettleTimer) clearTimeout(scrollSettleTimer);
-    scheduleDetect({ preferFull: false });
+    scheduleDetect({ preferFull: false, scroll: true });
     scrollSettleTimer = setTimeout(() => {
       isScrolling = false;
       viewport.classList.remove('is-scrolling');
-      runDetection({ preferFull: true });
+      runDetection({ preferFull: true, scroll: true });
     }, 150);
   }, { capture: true, passive: true });
 
@@ -3028,11 +3069,11 @@
     isScrolling = true;
     viewport.classList.add('is-scrolling');
     if (scrollSettleTimer) clearTimeout(scrollSettleTimer);
-    runDetection({ preferFull: false });
+    runDetection({ preferFull: false, scroll: true });
     scrollSettleTimer = setTimeout(() => {
       isScrolling = false;
       viewport.classList.remove('is-scrolling');
-      runDetection({ preferFull: true });
+      runDetection({ preferFull: true, scroll: true });
     }, 140);
   }, { capture: true, passive: true });
 

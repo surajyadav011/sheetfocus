@@ -62,6 +62,27 @@ assert.deepEqual(plain(C.parseCellAddress('$B$5:D10')), { col: 'B', row: '5', ce
 assert.equal(C.parseCellAddress('NamedRange'), null);
 assert.equal(C.parseCellAddress(''), null);
 
+// Focus scroll reconciliation: apply measurable translation exactly once and
+// retain the residual when Sheets repaints canvas contents without DOM scroll.
+assert.deepEqual(plain(C.reconcilePinnedFocusRect(
+  { left: 400, top: 250, width: 80, height: 24 },
+  { x: -100, y: -40 },
+  { x: -100, y: -40 },
+  { x: 0, y: 0 }
+)), { left: 400, top: 250, width: 80, height: 24 }, 'Canvas movement must not be counted twice');
+assert.deepEqual(plain(C.reconcilePinnedFocusRect(
+  { left: 420, top: 260, width: 80, height: 24 },
+  { x: -80, y: -20 },
+  { x: 0, y: 0 },
+  { x: 80, y: 20 }
+)), { left: 420, top: 260, width: 80, height: 24 }, 'Scrollable ancestor movement must not be counted twice');
+assert.deepEqual(plain(C.reconcilePinnedFocusRect(
+  { left: 500, top: 300, width: 80, height: 24 },
+  { x: -48, y: -24 },
+  { x: 0, y: 0 },
+  { x: 0, y: 0 }
+)), { left: 452, top: 276, width: 80, height: 24 }, 'Canvas repaint residual must move the pinned cell');
+
 // Required columns parsing & formatting
 assert.deepEqual(plain(C.parseRequiredColumns('a:Name, B (Phone), d; A:Duplicate, bad123')), [
   { col: 'A', label: 'Name' },

@@ -867,6 +867,26 @@
     return preset ? preset.ring : hex;
   }
 
+  // Reconcile a pinned viewport rect with the observed movement of the same
+  // selected cell. The base rect already includes the measurable canvas/scroll
+  // translation, so only the unexplained residual movement should be added.
+  function reconcilePinnedFocusRect(pinnedRect, activeDelta, canvasDelta, scrollOffset) {
+    if (!pinnedRect) return null;
+    const canvasX = Number(canvasDelta?.x) || 0;
+    const canvasY = Number(canvasDelta?.y) || 0;
+    const scrollX = Number(scrollOffset?.x) || 0;
+    const scrollY = Number(scrollOffset?.y) || 0;
+    const activeX = Number(activeDelta?.x) || 0;
+    const activeY = Number(activeDelta?.y) || 0;
+    const expectedX = Math.abs(canvasX) > 0.5 ? canvasX : -scrollX;
+    const expectedY = Math.abs(canvasY) > 0.5 ? canvasY : -scrollY;
+    return {
+      ...pinnedRect,
+      left: pinnedRect.left + activeX - expectedX,
+      top: pinnedRect.top + activeY - expectedY
+    };
+  }
+
   global.FocusCellConfig = Object.freeze({
     DEFAULT_SHORTCUT,
     DEFAULT_NEXT_ROW_SHORTCUT,
@@ -898,6 +918,7 @@
     parseFlexibleNumber,
     sanitizeSettings,
     hexToRgba,
-    getAccentBorderColor
+    getAccentBorderColor,
+    reconcilePinnedFocusRect
   });
 })(globalThis);

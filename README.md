@@ -2,11 +2,11 @@
 
 **Website:** [surajyadav011.github.io/sheetfocus](https://surajyadav011.github.io/sheetfocus/)
 
-**Latest extension build:** [SurajSheet v1.5.2](https://github.com/surajyadav011/sheetfocus/releases/latest)
+**Latest extension build:** [SurajSheet v1.5.3](https://github.com/surajyadav011/sheetfocus/releases/latest)
 
 A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's **Focus Cell** and smart data-entry guides to Google Sheets **without modifying your data, formulas, cell colors, or edit history**.
 
-## Features (v1.5.2)
+## Features (v1.5.3)
 - **Smart Data Validation Toast (Local Check):**
   - Set rules per column (e.g. `Col A · Number · 10 digits`, `Col B · Phone · 10 digits`, `Text Only`, `Email`, `No Blank`, `No Duplicate`).
   - Checks typing, cell commits, and pasted ranges with a small non-blocking warning pop-up — **zero changes to sheet data**.
@@ -18,7 +18,7 @@ A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's *
   - Live progress chips (`A✓`, `B○`) appear on the floating pill; clicking a chip jumps to that cell in the current row.
   - On `Enter`, `Tab`, or `ArrowDown`, if any required column in the row is still empty, SurajSheet stays on the row and focuses the next missing required column. Once all are filled, it advances smoothly to the next row.
   - Need to skip an empty/header row? Press **`Alt+Shift+N`** (customizable in **Settings**) or click the Skip icon `⏭` on the pill.
-- **Pinned Focus Cell (`Alt+S`):** Press once to pin the highlight to the currently selected cell. It stays there while you click or navigate elsewhere. Press again to turn Focus off.
+- **Pinned Focus Cell (`Alt+S`):** Press once to pin the highlight to the currently selected cell. It stays on that exact cell while you click elsewhere or scroll the grid. Press again to turn Focus off.
 - **Master ON/OFF Toggle:** Top of the popup **and** the draggable on-sheet floating pill. Turning it **OFF** completely disables overlay, shortcut, Peek Mode, and Reading Ruler.
 - **Peek Mode (Hold-to-Focus):** Hold a key (default `Alt`; options: `Alt`, `Ctrl`, `Alt+Shift`, `Shift`) to temporarily view the crosshair — release to hide instantly. Includes its own ON/OFF toggle and tap-delay guard so `Alt+S` never flickers.
 - **Reading Ruler Mode:** Horizontal translucent guide band that follows your mouse cursor smoothly **without selecting any cell** — ideal for fast auditing. Adjustable height & opacity + quick button on the floating pill.

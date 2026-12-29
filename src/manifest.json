@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SurajSheet — Focus Cell for Google Sheets",
   "short_name": "SurajSheet",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "Excel-style active row & column crosshair highlight for Google Sheets with zero impact on data or formatting. Toggle with Alt+S or customize your shortcut.",
   "permissions": [
     "storage"
