@@ -1164,7 +1164,7 @@ input:checked + .switch-sm::after {
   color: #34d399;
 }
 
-/* Dual-layer mini-sheet preview support (Focus Lock + Auto Focus) */
+/* Dual-layer mini-sheet preview support (pinned Focus + moving Auto Color) */
 .ms-cell.is-auto-band {
   background: var(--auto-fill, rgba(59, 130, 246, 0.18));
 }

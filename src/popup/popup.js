@@ -617,7 +617,7 @@
     syncSliderFill(dimSlider);
     dimSection.classList.toggle('is-hidden', settings.mode !== 'spotlight');
 
-    // Auto Focus (Follow Clicks) — completely independent color & scope
+    // Auto Color follows the active cell with independent color, intensity, and scope.
     toggleAutoColor.checked = settings.autoColorEnabled;
     autoColorControls.classList.toggle('is-disabled', !settings.autoColorEnabled);
     autoScopeBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.scope === settings.autoColorScope));

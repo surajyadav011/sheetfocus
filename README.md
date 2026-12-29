@@ -12,7 +12,7 @@ A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's *
   - Checks typing, cell commits, and pasted ranges with a small non-blocking warning pop-up — **zero changes to sheet data**.
   - Duplicate checks use values entered, pasted, or visited during this extension session; a complete scan of untouched existing cells needs Google Sheets API access.
 - **Compact / Minimal Pill Mode:** Collapse the floating pill into a tiny draggable status bubble with one click (or toggle in **Settings**). Click the bubble anytime to expand back.
-- **Auto Color Cell (Complete Row / Column / Both):** Independent click-follow highlight with its own color, intensity, scope, and toggle shortcut (`Alt+Shift+A` by default). It does not change Focus Cell settings.
+- **Auto Color Cell (Complete Row / Column / Both):** Independent click-follow highlight with its own color, intensity, scope, and toggle shortcut (`Alt+Shift+A` by default). Its `A:` address updates with the selection. If it lands on the pinned Focus cell, Auto Color pauses there so both modes never color the same target cell.
 - **Required Columns Gate (Guided Manual Data Entry):**
   - Configure 1, 2, or more required columns with optional titles (e.g. `A:Name, B:Phone` or `A, D`).
   - Live progress chips (`A✓`, `B○`) appear on the floating pill; clicking a chip jumps to that cell in the current row.
@@ -22,7 +22,7 @@ A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's *
 - **Master ON/OFF Toggle:** Top of the popup **and** the draggable on-sheet floating pill. Turning it **OFF** completely disables overlay, shortcut, Peek Mode, and Reading Ruler.
 - **Peek Mode (Hold-to-Focus):** Hold a key (default `Alt`; options: `Alt`, `Ctrl`, `Alt+Shift`, `Shift`) to temporarily view the crosshair — release to hide instantly. Includes its own ON/OFF toggle and tap-delay guard so `Alt+S` never flickers.
 - **Reading Ruler Mode:** Horizontal translucent guide band that follows your mouse cursor smoothly **without selecting any cell** — ideal for fast auditing. Adjustable height & opacity + quick button on the floating pill.
-- **Quick Copy Coordinate (`Alt+C` or click cell badge):** Click the active cell coordinate (e.g. `C14`) on the floating pill or press `Alt+C` to copy it instantly.
+- **Quick Copy Coordinate (`Alt+C`):** Press `Alt+C` to copy the active cell coordinate. The floating `F:` and `A:` chips jump to their respective cells.
 - **Column Anchor + Auto Color-Shift (`Alt+P`):**
   - Pin your active data-entry column (`Alt+P` or Pin icon) **or** let auto-track remember the last cell where you typed/pressed Enter.
   - The moment you drift to another column, the highlight **automatically shifts color** (default Warm Amber) and a glowing **`↩ D14`** chip appears on the pill.
@@ -75,4 +75,4 @@ SurajSheet is released under the [MIT License](./LICENSE).
 | Skip to Next Row (Gate) | `Alt + Shift + N` | Yes (Settings tab) |
 | Peek Mode (Hold) | Hold `Alt` | Yes (Entry Tools tab) |
 | Pin / Unpin Entry Column | `Alt + P` | Toggle ON/OFF |
-| Quick Copy Cell Coordinate | `Alt + C` (or click badge) | Toggle ON/OFF |
+| Quick Copy Cell Coordinate | `Alt + C` | Toggle ON/OFF |

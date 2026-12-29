@@ -478,6 +478,18 @@
       color: #f8fafc;
     }
 
+    .sf-meta-badge.is-focus-address {
+      background: var(--sf-live-fill, rgba(16, 185, 129, 0.16));
+      border-color: var(--sf-live-edge, rgba(16, 185, 129, 0.32));
+      color: #f8fafc;
+    }
+
+    .sf-meta-badge.is-auto-address {
+      background: var(--sf-auto-fill, rgba(59, 130, 246, 0.16));
+      border-color: var(--sf-auto-edge, rgba(59, 130, 246, 0.32));
+      color: #f8fafc;
+    }
+
     .sf-anchor-chip {
       appearance: none;
       display: inline-flex;
@@ -916,7 +928,7 @@
   styleEl.textContent = SHADOW_CSS;
   shadow.appendChild(styleEl);
 
-  // Layer 1: Focus Mode overlay follows the currently selected cell.
+  // Layer 1: Focus Mode overlay stays pinned to the captured cell.
   const viewport = document.createElement('div');
   viewport.className = 'sf-viewport sf-focus-viewport';
   viewport.hidden = true;
@@ -987,6 +999,12 @@
   labelEl.textContent = 'Focus';
   focusBtn.append(dotEl, labelEl);
 
+  const focusCellBadge = document.createElement('button');
+  focusCellBadge.type = 'button';
+  focusCellBadge.className = 'sf-meta-badge is-focus-address';
+  focusCellBadge.style.display = 'none';
+  focusCellBadge.textContent = 'F:—';
+
   const autoBtn = document.createElement('button');
   autoBtn.type = 'button';
   autoBtn.className = 'sf-auto-btn';
@@ -1036,7 +1054,7 @@
     <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
   </svg>`;
 
-  toolsGroup.append(metaBadge, reqGroup, skipRowBtn, anchorChip, rulerBtn, pinBtn);
+  toolsGroup.append(focusCellBadge, metaBadge, reqGroup, skipRowBtn, anchorChip, rulerBtn, pinBtn);
 
   const divider = document.createElement('span');
   divider.className = 'sf-divider';
@@ -1447,6 +1465,8 @@
       pill.classList.remove('is-ready', 'is-active');
       focusBtn.disabled = true;
       autoBtn.disabled = true;
+      focusCellBadge.style.display = 'none';
+      metaBadge.style.display = 'none';
       labelEl.textContent = 'Focus OFF';
       masterSwitch.title = 'Turn SurajSheet ON';
       return;
@@ -1456,6 +1476,37 @@
     focusBtn.disabled = false;
     autoBtn.disabled = false;
     masterSwitch.title = 'Turn SurajSheet completely OFF';
+
+    const showFocusAddress = Boolean(settings.focusActive && lockedFocusCell);
+    focusCellBadge.style.display = showFocusAddress ? 'inline-flex' : 'none';
+    if (showFocusAddress) {
+      focusCellBadge.textContent = `F:${lockedFocusCell}`;
+      focusCellBadge.title = `Click to jump back to pinned Focus cell ${lockedFocusCell}`;
+    }
+
+    metaBadge.style.display = 'inline-flex';
+    if (settings.autoColorEnabled && lastActiveCellLabel) {
+      const focusAddress = Config.parseCellAddress(lockedFocusCell)?.cell;
+      const activeAddress = Config.parseCellAddress(lastActiveCellLabel)?.cell;
+      const sameAsFocus = Boolean(focusAddress && activeAddress && settings.focusActive && focusAddress === activeAddress);
+      metaBadge.textContent = `A:${lastActiveCellLabel}`;
+      metaBadge.classList.remove('is-cell', 'is-focus-address');
+      metaBadge.classList.add('is-auto-address');
+      metaBadge.title = sameAsFocus
+        ? `Auto Color pauses on pinned Focus cell ${lockedFocusCell}`
+        : `Click to jump to Auto Color's current cell ${lastActiveCellLabel}`;
+    } else if (settings.showCellBadge && lastActiveCellLabel) {
+      metaBadge.textContent = lastActiveCellLabel;
+      metaBadge.classList.remove('is-auto-address', 'is-focus-address');
+      metaBadge.classList.toggle('is-cell', Boolean(settings.quickCopyEnabled));
+      metaBadge.title = settings.quickCopyEnabled
+        ? `Click to copy ${lastActiveCellLabel} (or press Alt+C)`
+        : `Active cell: ${lastActiveCellLabel}`;
+    } else {
+      metaBadge.textContent = Config.formatShortcut(settings.shortcut);
+      metaBadge.classList.remove('is-cell', 'is-auto-address', 'is-focus-address');
+      metaBadge.title = `Focus shortcut: ${Config.formatShortcut(settings.shortcut)}`;
+    }
 
     const rulerOn = Boolean(settings.extensionEnabled && settings.rulerEnabled);
     rulerBtn.classList.toggle('is-on', rulerOn);
@@ -1484,7 +1535,7 @@
       pill.classList.remove('is-ready');
 
       if (settings.focusActive) {
-        labelEl.textContent = lockedFocusCell ? `Focus ${lockedFocusCell}` : 'Focus ON';
+        labelEl.textContent = 'Focus';
       } else if (isPeeking && !settings.autoColorEnabled) {
         labelEl.textContent = 'Peek';
       } else {
@@ -1495,35 +1546,12 @@
         ? `Pinned on ${lockedFocusCell || 'active cell'} — click or press ${shortcutLabel} to turn Focus off`
         : `Click or press ${shortcutLabel} to pin Focus on the active cell`;
 
-      const showCell = settings.showCellBadge && lastActiveCellLabel;
-      metaBadge.style.display = 'inline-flex';
-      if (showCell) {
-        metaBadge.textContent = lastActiveCellLabel;
-        metaBadge.classList.add('is-cell');
-        metaBadge.title = settings.quickCopyEnabled
-          ? `Click to copy "${lastActiveCellLabel}" (or press Alt+C)`
-          : `Active cell: ${lastActiveCellLabel}`;
-      } else {
-        metaBadge.textContent = shortcutLabel;
-        metaBadge.classList.remove('is-cell');
-        metaBadge.title = `Shortcut: ${shortcutLabel}`;
-      }
     } else {
       pill.classList.add('is-ready');
       pill.classList.remove('is-active');
       labelEl.textContent = 'Focus';
       focusBtn.title = `Focus is OFF · click or press ${shortcutLabel} to pin the active cell`;
 
-      metaBadge.style.display = 'inline-flex';
-      if (settings.showCellBadge && lastActiveCellLabel && settings.quickCopyEnabled) {
-        metaBadge.textContent = lastActiveCellLabel;
-        metaBadge.classList.remove('is-cell');
-        metaBadge.title = `Click to copy "${lastActiveCellLabel}" • Press ${shortcutLabel} to focus`;
-      } else {
-        metaBadge.textContent = shortcutLabel;
-        metaBadge.classList.remove('is-cell');
-        metaBadge.title = `Press ${shortcutLabel} to toggle Focus Mode`;
-      }
     }
   }
 
@@ -1832,6 +1860,11 @@
     return val;
   }
 
+  function normalizeCellAddress(value) {
+    const parsed = Config.parseCellAddress(value);
+    return parsed ? parsed.cell : String(value || '').trim();
+  }
+
   function syncActiveCellState() {
     const next = readActiveCellLabel();
     if (next === lastActiveCellLabel) return false;
@@ -2016,6 +2049,13 @@
 
   function renderAutoLayer(cellRect, clipRect) {
     if (!isFollowWanted() || !cellRect || !clipRect) {
+      hideAutoOverlay();
+      return;
+    }
+
+    const pinnedAddress = Config.parseCellAddress(lockedFocusCell)?.cell;
+    const activeAddress = Config.parseCellAddress(lastActiveCellLabel)?.cell;
+    if (settings.focusActive && pinnedAddress && pinnedAddress === activeAddress) {
       hideAutoOverlay();
       return;
     }
@@ -2524,7 +2564,7 @@
       if (settings.focusActive && (options.captureLock || !lockedFocusRect)) {
         lockedFocusRect = { ...rect };
         lockedFocusScrollSnapshot = captureFocusScrollSnapshot(surface);
-        if (lastActiveCellLabel) lockedFocusCell = lastActiveCellLabel;
+        if (lastActiveCellLabel) lockedFocusCell = normalizeCellAddress(lastActiveCellLabel);
         renderFocusLayer(resolvePinnedFocusRect(), surface.clipRect);
         updatePillUI();
       } else if (settings.focusActive && lockedFocusRect) {
@@ -2611,7 +2651,7 @@
       // Pin Focus to the selected cell; Auto Color remains free to follow later selections.
       lockedFocusRect = null;
       lockedFocusScrollSnapshot = null;
-      lockedFocusCell = readActiveCellLabel() || lastActiveCellLabel || '';
+      lockedFocusCell = normalizeCellAddress(readActiveCellLabel() || lastActiveCellLabel);
       persistSettings({ focusActive: true });
 
       const seed = lastClickPoint && Date.now() - lastClickPoint.ts < 30000 ? lastClickPoint : null;
@@ -3021,10 +3061,21 @@
   metaBadge.addEventListener('click', (e) => {
     e.stopPropagation();
     if (!settings.extensionEnabled) return;
+    if (settings.showCellBadge && settings.autoColorEnabled && lastActiveCellLabel) {
+      jumpToCellAddress(lastActiveCellLabel);
+      return;
+    }
     if (settings.showCellBadge && lastActiveCellLabel && settings.quickCopyEnabled) {
       quickCopyActiveCoordinate();
     } else {
       toggleFocusMode('pill');
+    }
+  });
+
+  focusCellBadge.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (settings.extensionEnabled && settings.focusActive && lockedFocusCell) {
+      jumpToCellAddress(lockedFocusCell);
     }
   });
 
@@ -3182,7 +3233,7 @@
         // Newly enabled via popup — capture and pin the current active cell.
         lockedFocusRect = null;
         lockedFocusScrollSnapshot = null;
-        lockedFocusCell = readActiveCellLabel() || lastActiveCellLabel || '';
+        lockedFocusCell = normalizeCellAddress(readActiveCellLabel() || lastActiveCellLabel);
         scheduleDetect({ preferFull: true, captureLock: true, burst: true });
       } else {
         refreshLockedFocusLayer();

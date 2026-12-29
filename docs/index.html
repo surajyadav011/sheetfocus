@@ -41,6 +41,10 @@
           <button type="button" id="focus-toggle" aria-pressed="false"><i class="control-dot focus-dot"></i>Focus <kbd>Alt S</kbd></button>
           <button type="button" id="auto-toggle" aria-pressed="false"><i class="control-dot auto-dot"></i>Auto Color</button>
         </div>
+        <div class="demo-addresses" aria-label="Focused and Auto Color cells">
+          <button type="button" id="focus-address" hidden>F:—</button>
+          <button type="button" id="auto-address" hidden>A:—</button>
+        </div>
         <div class="sheet-frame">
           <div class="sheet-name"><span>Q4 pipeline</span><span>▾</span></div>
           <div class="formula"><b id="active-address">C3</b><span>fx</span><span id="active-value">$ 18,420</span></div>
@@ -63,8 +67,8 @@
     <section class="features page-wrap" id="features">
       <div class="section-intro"><p class="eyebrow">01 — Built for the next cell</p><h2>Two highlights.<br /><em>Two independent controls.</em></h2><p>Focus and Auto Color do different jobs. Keep either one on, turn both on, or switch each off from the floating pill.</p></div>
       <div class="feature-list">
-        <article class="feature-row"><span class="feature-no">A</span><div><h3>Focus stays on its chosen cell</h3><p>Press <kbd>Alt + S</kbd> to pin the highlight to the current cell. It stays there as you click elsewhere. Choose Crosshair, Row, Column, or Spotlight.</p></div><span class="feature-glyph glyph-focus" aria-hidden="true">＋</span></article>
-        <article class="feature-row"><span class="feature-no">B</span><div><h3>Auto Color follows its own rules</h3><p>Give click-follow highlighting its own color, intensity, and Row / Column / Both scope. Toggle it separately with <kbd>Alt + Shift + A</kbd>.</p></div><span class="feature-glyph glyph-auto" aria-hidden="true">◈</span></article>
+        <article class="feature-row"><span class="feature-no">A</span><div><h3>Focus stays on its chosen cell</h3><p>Press <kbd>Alt + S</kbd> to pin the highlight to the current cell. It stays there as you click elsewhere. The pill shows <code>F:M9</code>; click it to jump back. Choose Crosshair, Row, Column, or Spotlight.</p></div><span class="feature-glyph glyph-focus" aria-hidden="true">＋</span></article>
+        <article class="feature-row"><span class="feature-no">B</span><div><h3>Auto Color follows its own rules</h3><p>Give click-follow highlighting its own color, intensity, and Row / Column / Both scope. Toggle it separately with <kbd>Alt + Shift + A</kbd>. The pill shows the current <code>A:</code> address. If it lands on the pinned Focus cell, Auto Color pauses there.</p></div><span class="feature-glyph glyph-auto" aria-hidden="true">◈</span></article>
         <article class="feature-row"><span class="feature-no">C</span><div><h3>Entry tools stay out of the way</h3><p>Optional column requirements and local validation help catch missing or malformed entries. They warn without replacing values or formatting.</p></div><span class="feature-glyph glyph-entry" aria-hidden="true">↳</span></article>
       </div>
     </section>
