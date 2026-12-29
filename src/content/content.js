@@ -28,6 +28,7 @@
   // Latest active cell while Focus mode is enabled.
   let lockedFocusRect = null;  // { left, top, width, height }
   let lockedFocusCell = '';    // e.g. 'R6'
+  let lockedFocusScrollSnapshot = null;
 
   // Data-entry Anchor state
   let anchorInfo = null;       // { col, row, cell, pinned }
@@ -1491,8 +1492,8 @@
       }
 
       focusBtn.title = settings.focusActive
-        ? `Following ${lockedFocusCell || 'active cell'} — click or press ${shortcutLabel} to turn Focus off`
-        : `Click or press ${shortcutLabel} to follow the active cell`;
+        ? `Pinned on ${lockedFocusCell || 'active cell'} — click or press ${shortcutLabel} to turn Focus off`
+        : `Click or press ${shortcutLabel} to pin Focus on the active cell`;
 
       const showCell = settings.showCellBadge && lastActiveCellLabel;
       metaBadge.style.display = 'inline-flex';
@@ -1511,7 +1512,7 @@
       pill.classList.add('is-ready');
       pill.classList.remove('is-active');
       labelEl.textContent = 'Focus';
-      focusBtn.title = `Focus is OFF · click or press ${shortcutLabel} to follow active cell`;
+      focusBtn.title = `Focus is OFF · click or press ${shortcutLabel} to pin the active cell`;
 
       metaBadge.style.display = 'inline-flex';
       if (settings.showCellBadge && lastActiveCellLabel && settings.quickCopyEnabled) {
@@ -2060,13 +2061,39 @@
   }
 
   function refreshLockedFocusLayer() {
-    if (!settings.extensionEnabled || !settings.focusActive || !lastCellRect) {
+    if (!settings.extensionEnabled || !settings.focusActive || !lockedFocusRect) {
       hideFocusOverlay();
       return;
     }
     const surface = findGridSurface();
     if (!surface || surface.clipRect.width < 40 || surface.clipRect.height < 40) return;
-    renderFocusLayer(lastCellRect, surface.clipRect);
+    renderFocusLayer(resolvePinnedFocusRect(), surface.clipRect);
+  }
+
+  function captureFocusScrollSnapshot(surface) {
+    const ancestors = [];
+    for (let el = surface && surface.canvas; el && el.parentElement; el = el.parentElement) {
+      const style = window.getComputedStyle(el);
+      const scrollable = /(auto|scroll|overlay)/.test(`${style.overflowX} ${style.overflowY}`);
+      if (scrollable && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)) {
+        ancestors.push({ el, left: el.scrollLeft, top: el.scrollTop });
+      }
+      if (el === document.body) break;
+    }
+    return { windowX: window.scrollX, windowY: window.scrollY, ancestors };
+  }
+
+  function resolvePinnedFocusRect() {
+    if (!lockedFocusRect || !lockedFocusScrollSnapshot) return lockedFocusRect;
+    const snapshot = lockedFocusScrollSnapshot;
+    let dx = window.scrollX - snapshot.windowX;
+    let dy = window.scrollY - snapshot.windowY;
+    for (const entry of snapshot.ancestors) {
+      if (!entry.el || !entry.el.isConnected) continue;
+      dx += entry.el.scrollLeft - entry.left;
+      dy += entry.el.scrollTop - entry.top;
+    }
+    return { ...lockedFocusRect, left: lockedFocusRect.left - dx, top: lockedFocusRect.top - dy };
   }
 
   // ---------------------------------------------------------------------------
@@ -2467,11 +2494,17 @@
 
     syncActiveCellState();
 
-    // Focus and Auto Color each follow the current selection using independent style settings.
-    const needLiveScan = Boolean(options.captureLock) || isFollowWanted() || settings.focusActive;
+    // Focus captures one cell. Auto Color keeps scanning and following the current selection.
+    const needsFocusCapture = Boolean(settings.focusActive && !lockedFocusRect);
+    const needLiveScan = Boolean(options.captureLock) || isFollowWanted() || needsFocusCapture;
     if (!needLiveScan) {
       hideAutoOverlay();
-      return Boolean(lastCellRect);
+      if (settings.focusActive && lockedFocusRect) {
+        renderFocusLayer(resolvePinnedFocusRect(), surface.clipRect);
+        return true;
+      }
+      hideFocusOverlay();
+      return false;
     }
 
     let rect = detectFromDomBorders(surface.clipRect);
@@ -2488,11 +2521,14 @@
     if (rect) {
       lastCellRect = { ...rect };
 
-      if (settings.focusActive) {
+      if (settings.focusActive && (options.captureLock || !lockedFocusRect)) {
         lockedFocusRect = { ...rect };
+        lockedFocusScrollSnapshot = captureFocusScrollSnapshot(surface);
         if (lastActiveCellLabel) lockedFocusCell = lastActiveCellLabel;
-        renderFocusLayer(lockedFocusRect, surface.clipRect);
+        renderFocusLayer(resolvePinnedFocusRect(), surface.clipRect);
         updatePillUI();
+      } else if (settings.focusActive && lockedFocusRect) {
+        renderFocusLayer(resolvePinnedFocusRect(), surface.clipRect);
       }
 
       if (isFollowWanted()) {
@@ -2503,13 +2539,12 @@
       return true;
     }
 
-    if (settings.focusActive) {
-      lastCellRect = null;
-      lockedFocusRect = null;
-      lockedFocusCell = lastActiveCellLabel || '';
+    if (settings.focusActive && lockedFocusRect) {
+      renderFocusLayer(resolvePinnedFocusRect(), surface.clipRect);
+    } else if (settings.focusActive) {
       hideFocusOverlay();
-      updatePillUI();
     }
+    lastCellRect = null;
     if (isFollowWanted()) hideAutoOverlay();
     return false;
   }
@@ -2573,8 +2608,9 @@
     const shortcutLabel = Config.formatShortcut(settings.shortcut);
 
     if (nextActive) {
-      // Enable Focus mode and track the currently selected cell as selection changes.
+      // Pin Focus to the selected cell; Auto Color remains free to follow later selections.
       lockedFocusRect = null;
+      lockedFocusScrollSnapshot = null;
       lockedFocusCell = readActiveCellLabel() || lastActiveCellLabel || '';
       persistSettings({ focusActive: true });
 
@@ -2589,10 +2625,11 @@
           1700
         );
       } else {
-        showToast(`Focus ON — follows selected cell &nbsp;<kbd>${escapeHtml(shortcutLabel)}</kbd> to turn off`, 'on', 2000);
+        showToast(`Focus ON — pinning selected cell &nbsp;<kbd>${escapeHtml(shortcutLabel)}</kbd> to turn off`, 'on', 2000);
       }
     } else {
       lockedFocusRect = null;
+      lockedFocusScrollSnapshot = null;
       lockedFocusCell = '';
       hideFocusOverlay();
       persistSettings({ focusActive: false });
@@ -2628,6 +2665,7 @@
     if (!nextEnabled) {
       lastCellRect = null;
       lockedFocusRect = null;
+      lockedFocusScrollSnapshot = null;
       lockedFocusCell = '';
       hideOverlay();
       hideRuler({ clearPointer: true });
@@ -3126,6 +3164,7 @@
     if (!isOverlayWanted()) {
       lastCellRect = null;
       lockedFocusRect = null;
+      lockedFocusScrollSnapshot = null;
       lockedFocusCell = '';
       hideOverlay();
       if (notify && prevEnabled && !settings.extensionEnabled) {
@@ -3136,11 +3175,13 @@
     } else {
       if (!settings.focusActive) {
         lockedFocusRect = null;
+        lockedFocusScrollSnapshot = null;
         lockedFocusCell = '';
         hideFocusOverlay();
       } else if (!prevActive && settings.focusActive) {
-        // Newly enabled via popup — detect and follow the current active cell.
+        // Newly enabled via popup — capture and pin the current active cell.
         lockedFocusRect = null;
+        lockedFocusScrollSnapshot = null;
         lockedFocusCell = readActiveCellLabel() || lastActiveCellLabel || '';
         scheduleDetect({ preferFull: true, captureLock: true, burst: true });
       } else {

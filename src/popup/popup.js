@@ -11,6 +11,8 @@
   let editingRuleId = null;   // null | rule.id being edited in form
   let previewRow = 2;         // active cursor cell in mini-sheet
   let previewCol = 3;
+  let focusPreviewRow = null; // Focus stays anchored until its toggle is turned off.
+  let focusPreviewCol = null;
 
   // Elements
   const appEl = document.getElementById('app');
@@ -210,6 +212,10 @@
         cell.addEventListener('click', () => {
           previewRow = r;
           previewCol = c;
+          if (!settings.focusActive) {
+            focusPreviewRow = r;
+            focusPreviewCol = c;
+          }
           renderMiniSheetHighlight();
         });
         miniSheet.appendChild(cell);
@@ -237,10 +243,14 @@
     const dCol = demoMode && (fMode === 'crosshair' || fMode === 'col' || fMode === 'spotlight');
     const dDim = demoMode && fMode === 'spotlight';
 
+    const fTargetR = focusPreviewRow || previewRow;
+    const fTargetC = focusPreviewCol || previewCol;
+    const pinnedFocus = `${COLS[fTargetC - 1]}${fTargetR}`;
+    const activeCell = `${COLS[previewCol - 1]}${previewRow}`;
     if (focusOn && autoOn) {
-      previewCellBadge.textContent = `Focus + Auto · ${COLS[previewCol - 1]}${previewRow}`;
+      previewCellBadge.textContent = `Focus ${pinnedFocus} · Auto ${activeCell}`;
     } else if (focusOn) {
-      previewCellBadge.textContent = `Focus · ${COLS[previewCol - 1]}${previewRow}`;
+      previewCellBadge.textContent = `Focus pinned · ${pinnedFocus}`;
     } else if (autoOn) {
       previewCellBadge.textContent = `Auto · ${COLS[previewCol - 1]}${previewRow}`;
     } else {
@@ -256,8 +266,6 @@
       const isAutoCell = autoOn && r === previewRow && c === previewCol;
       const inAutoBand = autoOn && ((r === previewRow && aRow) || (c === previewCol && aCol));
 
-      const fTargetR = previewRow;
-      const fTargetC = previewCol;
       const isFocusCell = (focusOn || demoMode) && r === fTargetR && c === fTargetC;
       const inFocusBand = (focusOn && ((r === fTargetR && fRow) || (c === fTargetC && fCol))) ||
                           (demoMode && ((r === fTargetR && dRow) || (c === fTargetC && dCol)));
@@ -536,6 +544,10 @@
   }
 
   function renderUI() {
+    if (settings.focusActive && focusPreviewRow === null) {
+      focusPreviewRow = previewRow;
+      focusPreviewCol = previewCol;
+    }
     const focusHex = settings.color || '#10b981';
     const autoHex = settings.autoColorHex || '#3b82f6';
     const ringHex = Config.getAccentBorderColor(focusHex);
@@ -562,12 +574,13 @@
     if (!settings.extensionEnabled) {
       statusLabel.textContent = 'Disabled · Complete OFF';
     } else if (settings.focusActive && settings.autoColorEnabled) {
-      statusLabel.textContent = `Focus Follow + Auto Color ON`;
+      statusLabel.textContent = `Focus pinned + Auto Color ON`;
     } else if (settings.autoColorEnabled) {
       const sText = settings.autoColorScope === 'row' ? 'Row' : settings.autoColorScope === 'col' ? 'Col' : 'Both';
       statusLabel.textContent = `Auto Color (${sText}) · ${Config.formatShortcut(settings.autoColorShortcut)} to toggle`;
     } else if (settings.focusActive) {
-      statusLabel.textContent = `Focus ON · follows selection · ${shortcutLabel} to toggle`;
+      const focusCell = focusPreviewRow ? `${COLS[focusPreviewCol - 1]}${focusPreviewRow}` : 'active cell';
+      statusLabel.textContent = `Focus pinned · ${focusCell} · ${shortcutLabel} to toggle`;
     } else {
       statusLabel.textContent = `Ready · ${shortcutLabel}${settings.peekModeEnabled ? ` · Hold ${settings.peekKey}` : ''}`;
     }
@@ -575,11 +588,11 @@
     // Focus CTA (Lock/Unlock)
     focusCtaBtn.classList.toggle('is-active', settings.extensionEnabled && settings.focusActive);
     if (settings.focusActive && settings.extensionEnabled) {
-      focusCtaTitle.textContent = 'Focus is Following Selection';
-      focusCtaSub.textContent = 'Highlight moves with the active cell · press to turn off';
+      focusCtaTitle.textContent = 'Focus is Pinned';
+      focusCtaSub.textContent = 'Stays on its original cell while Auto Color follows clicks';
     } else {
-      focusCtaTitle.textContent = 'Follow Active Cell';
-      focusCtaSub.textContent = 'Tracks the selected cell as you click or navigate';
+      focusCtaTitle.textContent = 'Pin Focus to Active Cell';
+      focusCtaSub.textContent = 'Focus stays here; Auto Color can follow other selections';
     }
     renderKeycaps(ctaKeycaps, settings.shortcut);
 
@@ -725,8 +738,14 @@
 
   focusCtaBtn.addEventListener('click', () => {
     if (!settings.extensionEnabled) {
+      focusPreviewRow = previewRow;
+      focusPreviewCol = previewCol;
       savePatch({ extensionEnabled: true, focusActive: true });
       return;
+    }
+    if (!settings.focusActive) {
+      focusPreviewRow = previewRow;
+      focusPreviewCol = previewCol;
     }
     savePatch({ focusActive: !settings.focusActive });
   });
