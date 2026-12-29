@@ -21,9 +21,13 @@
   let lastActiveCellLabel = '';
   let lastActiveParsed = null; // { col, row, cell }
 
-  // Peek mode state (temporary hold-to-focus)
+  // Peek mode state (temporary hold-to-focus on active cell)
   let isPeeking = false;
   let peekDelayTimer = null;
+
+  // Latest active cell while Focus mode is enabled.
+  let lockedFocusRect = null;  // { left, top, width, height }
+  let lockedFocusCell = '';    // e.g. 'R6'
 
   // Data-entry Anchor state
   let anchorInfo = null;       // { col, row, cell, pinned }
@@ -54,8 +58,11 @@
   let cellBadgeObserver = null;
   let pillDragState = null;
 
+  const isFollowWanted = () =>
+    Boolean(settings.extensionEnabled && (settings.autoColorEnabled || isPeeking));
+
   const isOverlayWanted = () =>
-    Boolean(settings.extensionEnabled && (settings.focusActive || isPeeking || settings.autoColorEnabled));
+    Boolean(settings.extensionEnabled && (settings.focusActive || isFollowWanted()));
 
   const getRequiredCols = () =>
     settings.extensionEnabled && settings.requiredColsEnabled
@@ -151,6 +158,43 @@
         0 0 14px var(--sf-live-glow, rgba(16, 185, 129, 0.38));
     }
 
+    /* Independent Auto Color Cell / Auto Focus layer (follows every click) */
+    .sf-auto-viewport {
+      z-index: 1;
+    }
+
+    .sf-focus-viewport {
+      z-index: 2;
+    }
+
+    .sf-auto-viewport .sf-band {
+      background-color: var(--sf-auto-fill, rgba(59, 130, 246, 0.16));
+    }
+
+    .sf-auto-viewport .sf-band-row-left,
+    .sf-auto-viewport .sf-band-row-right {
+      border-top-color: var(--sf-auto-edge, rgba(59, 130, 246, 0.32));
+      border-bottom-color: var(--sf-auto-edge, rgba(59, 130, 246, 0.32));
+    }
+
+    .sf-auto-viewport .sf-band-col-top,
+    .sf-auto-viewport .sf-band-col-bottom {
+      border-left-color: var(--sf-auto-edge, rgba(59, 130, 246, 0.32));
+      border-right-color: var(--sf-auto-edge, rgba(59, 130, 246, 0.32));
+    }
+
+    .sf-auto-viewport .sf-ring {
+      border-color: var(--sf-auto-ring, #1d4ed8);
+      box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.55),
+        0 0 12px var(--sf-auto-glow, rgba(59, 130, 246, 0.34));
+    }
+
+    /* Subtle dashed pin accent on locked Focus ring */
+    .sf-focus-viewport .sf-ring {
+      border-style: solid;
+    }
+
     /* Reading Ruler layer */
     .sf-ruler-viewport[hidden],
     .sf-viewport[hidden] {
@@ -244,10 +288,10 @@
     }
 
     .sf-pill.is-active {
-      border-color: var(--sf-live-edge, rgba(16, 185, 129, 0.55));
+      border-color: var(--sf-pill-border, rgba(16, 185, 129, 0.55));
       box-shadow:
         0 10px 28px rgba(2, 6, 23, 0.36),
-        0 0 0 1px var(--sf-live-glow, rgba(16, 185, 129, 0.25)),
+        0 0 0 1px var(--sf-pill-glow, rgba(16, 185, 129, 0.25)),
         inset 0 1px 0 rgba(255, 255, 255, 0.10);
     }
 
@@ -306,6 +350,55 @@
     .sf-focus-btn:disabled {
       cursor: default;
       opacity: 0.6;
+    }
+
+    .sf-focus-btn.is-on {
+      background: var(--sf-live-fill, rgba(16, 185, 129, 0.16));
+      box-shadow: inset 0 0 0 1px var(--sf-live-edge, rgba(16, 185, 129, 0.32));
+    }
+
+    .sf-auto-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+    }
+
+    .sf-auto-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .sf-auto-btn:disabled {
+      cursor: default;
+      opacity: 0.6;
+    }
+
+    .sf-auto-btn.is-on {
+      background: var(--sf-auto-fill, rgba(59, 130, 246, 0.16));
+      border-color: var(--sf-auto-edge, rgba(59, 130, 246, 0.32));
+    }
+
+    .sf-auto-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #64748b;
+      flex-shrink: 0;
+    }
+
+    .sf-auto-btn.is-on .sf-auto-dot {
+      background: var(--sf-auto-accent, #3b82f6);
+      box-shadow: 0 0 7px var(--sf-auto-accent, #3b82f6);
     }
 
     .sf-dot {
@@ -683,6 +776,7 @@
 
     .sf-pill.is-compact .sf-drag-grip,
     .sf-pill.is-compact .sf-focus-btn,
+    .sf-pill.is-compact .sf-auto-btn,
     .sf-pill.is-compact .sf-tools-group,
     .sf-pill.is-compact .sf-divider,
     .sf-pill.is-compact .sf-switch,
@@ -821,9 +915,9 @@
   styleEl.textContent = SHADOW_CSS;
   shadow.appendChild(styleEl);
 
-  // Viewport + Focus/AutoColor Overlay
+  // Layer 1: Focus Mode overlay follows the currently selected cell.
   const viewport = document.createElement('div');
-  viewport.className = 'sf-viewport';
+  viewport.className = 'sf-viewport sf-focus-viewport';
   viewport.hidden = true;
 
   const dimTL = createDiv('sf-dim');
@@ -843,6 +937,22 @@
     activeRing
   );
 
+  // Layer 2: Auto Color Cell / Auto Focus Overlay (follows every click independently)
+  const autoViewport = document.createElement('div');
+  autoViewport.className = 'sf-viewport sf-auto-viewport';
+  autoViewport.hidden = true;
+
+  const autoBandRowLeft = createDiv('sf-band sf-band-row-left');
+  const autoBandRowRight = createDiv('sf-band sf-band-row-right');
+  const autoBandColTop = createDiv('sf-band sf-band-col-top');
+  const autoBandColBottom = createDiv('sf-band sf-band-col-bottom');
+  const autoActiveRing = createDiv('sf-ring');
+
+  autoViewport.append(
+    autoBandRowLeft, autoBandRowRight, autoBandColTop, autoBandColBottom,
+    autoActiveRing
+  );
+
   // Reading Ruler overlay
   const rulerViewport = document.createElement('div');
   rulerViewport.className = 'sf-ruler-viewport';
@@ -854,7 +964,7 @@
   const pill = document.createElement('div');
   pill.className = 'sf-pill is-hidden';
   pill.setAttribute('role', 'toolbar');
-  pill.setAttribute('aria-label', 'SheetFocus Controls');
+  pill.setAttribute('aria-label', 'SurajSheet Controls');
 
   const grip = document.createElement('span');
   grip.className = 'sf-drag-grip';
@@ -875,6 +985,16 @@
   labelEl.className = 'sf-label';
   labelEl.textContent = 'Focus';
   focusBtn.append(dotEl, labelEl);
+
+  const autoBtn = document.createElement('button');
+  autoBtn.type = 'button';
+  autoBtn.className = 'sf-auto-btn';
+  autoBtn.setAttribute('aria-pressed', 'false');
+  const autoDot = document.createElement('span');
+  autoDot.className = 'sf-auto-dot';
+  const autoLabel = document.createElement('span');
+  autoLabel.textContent = 'Auto';
+  autoBtn.append(autoDot, autoLabel);
 
   const metaBadge = document.createElement('button');
   metaBadge.type = 'button';
@@ -939,12 +1059,12 @@
   const bubbleBtn = document.createElement('button');
   bubbleBtn.type = 'button';
   bubbleBtn.className = 'sf-bubble-btn';
-  bubbleBtn.title = 'SheetFocus — click to expand (drag to move)';
+  bubbleBtn.title = 'SurajSheet — click to expand (drag to move)';
   const bubbleDot = document.createElement('span');
   bubbleDot.className = 'sf-dot';
   bubbleBtn.appendChild(bubbleDot);
 
-  pill.append(grip, focusBtn, toolsGroup, divider, masterSwitch, collapseBtn, bubbleBtn);
+  pill.append(grip, focusBtn, autoBtn, toolsGroup, divider, masterSwitch, collapseBtn, bubbleBtn);
 
   // Toast HUD
   const toast = document.createElement('div');
@@ -992,7 +1112,7 @@
 
   valPopup.append(valIcon, valBody, valCloseBtn);
 
-  shadow.append(viewport, rulerViewport, pill, toast, valPopup);
+  shadow.append(autoViewport, viewport, rulerViewport, pill, toast, valPopup);
   (document.documentElement || document.body).appendChild(host);
 
   function createDiv(cls) {
@@ -1015,7 +1135,7 @@
       const er = editor.getBoundingClientRect();
       const focused = document.activeElement === editor || editor.contains(document.activeElement);
       if (focused && er.width > 0 && er.height > 0) {
-        return cleanCellText(editor.textContent);
+        return cleanCellText(typeof editor.value === 'string' ? editor.value : editor.textContent);
       }
     }
 
@@ -1024,10 +1144,78 @@
       document.querySelector('#t-formula-bar-input .cell-input') ||
       document.querySelector('#t-formula-bar-input');
     if (fbInput) {
-      return cleanCellText(fbInput.textContent);
+      return cleanCellText(typeof fbInput.value === 'string' ? fbInput.value : fbInput.textContent);
     }
 
     return '';
+  }
+
+  function columnNumber(col) {
+    let n = 0;
+    for (const ch of String(col || '').toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64;
+    return n;
+  }
+
+  function columnLabel(number) {
+    let n = number;
+    let label = '';
+    while (n > 0) {
+      n--;
+      label = String.fromCharCode(65 + (n % 26)) + label;
+      n = Math.floor(n / 26);
+    }
+    return label;
+  }
+
+  function validatePastedGrid(text, startCell) {
+    const start = Config.parseCellAddress(startCell);
+    if (!start) return;
+    const rows = String(text || '').replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
+    const startCol = columnNumber(start.col);
+    const stagedSeen = new Map();
+    let firstFailure = null;
+
+    for (let rowOffset = 0; rowOffset < rows.length && !firstFailure; rowOffset++) {
+      const values = rows[rowOffset].split('\t');
+      for (let colOffset = 0; colOffset < values.length; colOffset++) {
+        const col = columnLabel(startCol + colOffset);
+        const cell = `${col}${Number(start.row) + rowOffset}`;
+        const rules = (settings.validationRules || []).filter((rule) => rule && rule.enabled !== false && rule.col === col);
+        for (const rule of rules) {
+          if (String(values[colOffset]).trim().startsWith('=')) continue;
+          const baseSeen = rule.type === 'unique' ? getSeenMapForCol(col) : undefined;
+          let seenMap = baseSeen;
+          if (rule.type === 'unique') {
+            if (!stagedSeen.has(col)) stagedSeen.set(col, new Map(baseSeen || []));
+            seenMap = stagedSeen.get(col);
+          }
+          const result = Config.validateCellValue(values[colOffset], rule, { seenMap, cell });
+          if (!result.ok) {
+            firstFailure = { cell, result };
+            break;
+          }
+          if (rule.type === 'unique' && values[colOffset].trim()) {
+            seenMap.set(values[colOffset].trim().toLowerCase(), cell);
+          }
+        }
+        if (firstFailure) break;
+      }
+    }
+
+    // Remember pasted unique values for later session checks after Sheets applies the paste.
+    setTimeout(() => {
+      for (let rowOffset = 0; rowOffset < rows.length; rowOffset++) {
+        const values = rows[rowOffset].split('\t');
+        for (let colOffset = 0; colOffset < values.length; colOffset++) {
+          const col = columnLabel(startCol + colOffset);
+          if ((settings.validationRules || []).some((rule) => rule && rule.enabled !== false && rule.type === 'unique' && rule.col === col)) {
+            recordSeenValue(col, `${col}${Number(start.row) + rowOffset}`, values[colOffset]);
+          }
+        }
+      }
+    }, 90);
+
+    if (firstFailure) showValidationPopup(firstFailure.cell, firstFailure.result, 5000);
   }
 
   function isColFilled(row, col) {
@@ -1182,39 +1370,53 @@
   }
 
   function applyThemeVars() {
-    const primaryHex = settings.color || '#10b981';
+    const focusHex = settings.color || '#10b981';
+    const focusRing = Config.getAccentBorderColor(focusHex);
     const driftHex = settings.anchorDriftColor || '#f59e0b';
     const useDrift = isDrifted && settings.anchorEnabled && settings.anchorColorShift;
-    const liveHex = useDrift ? driftHex : primaryHex;
+    const autoBaseHex = settings.autoColorHex || '#3b82f6';
+    const autoHex = useDrift ? driftHex : autoBaseHex;
+    const autoRing = Config.getAccentBorderColor(autoHex);
 
-    const liveRing = Config.getAccentBorderColor(liveHex);
     const fillAlpha = settings.opacity;
     const edgeAlpha = Math.min(0.75, fillAlpha + 0.16);
+    const autoFillAlpha = settings.autoColorOpacity;
+    const autoEdgeAlpha = Math.min(0.75, autoFillAlpha + 0.16);
+    const pillHex = settings.focusActive ? focusHex : (settings.autoColorEnabled ? autoHex : focusHex);
 
-    host.style.setProperty('--sf-accent', primaryHex);
+    host.style.setProperty('--sf-accent', focusHex);
     host.style.setProperty('--sf-drift', driftHex);
     host.style.setProperty('--sf-drift-edge', Config.hexToRgba(driftHex, 0.58));
     host.style.setProperty('--sf-drift-glow', Config.hexToRgba(driftHex, 0.32));
     host.style.setProperty('--sf-drift-chip', Config.hexToRgba(driftHex, 0.22));
 
-    host.style.setProperty('--sf-live-accent', liveHex);
-    host.style.setProperty('--sf-live-fill', Config.hexToRgba(liveHex, fillAlpha));
-    host.style.setProperty('--sf-live-edge', Config.hexToRgba(liveHex, edgeAlpha));
-    host.style.setProperty('--sf-live-ring', liveRing);
-    host.style.setProperty('--sf-live-glow', Config.hexToRgba(liveHex, 0.38));
-    host.style.setProperty('--sf-live-chip', Config.hexToRgba(liveHex, 0.24));
+    // Focus Mode CSS tokens
+    host.style.setProperty('--sf-live-accent', focusHex);
+    host.style.setProperty('--sf-live-fill', Config.hexToRgba(focusHex, fillAlpha));
+    host.style.setProperty('--sf-live-edge', Config.hexToRgba(focusHex, edgeAlpha));
+    host.style.setProperty('--sf-live-ring', focusRing);
+    host.style.setProperty('--sf-live-glow', Config.hexToRgba(focusHex, 0.38));
+    host.style.setProperty('--sf-live-chip', Config.hexToRgba(focusHex, 0.24));
+
+    // Auto Color Cell / Auto Focus CSS tokens (completely independent!)
+    host.style.setProperty('--sf-auto-fill', Config.hexToRgba(autoHex, autoFillAlpha));
+    host.style.setProperty('--sf-auto-edge', Config.hexToRgba(autoHex, autoEdgeAlpha));
+    host.style.setProperty('--sf-auto-accent', autoHex);
+    host.style.setProperty('--sf-auto-ring', autoRing);
+    host.style.setProperty('--sf-auto-glow', Config.hexToRgba(autoHex, 0.36));
 
     host.style.setProperty('--sf-dim', `rgba(15, 23, 42, ${settings.dimOpacity})`);
     host.style.setProperty('--sf-border-w', `${settings.borderThickness}px`);
-    host.style.setProperty('--sf-pill-border', Config.hexToRgba(liveHex, 0.52));
-    host.style.setProperty('--sf-pill-glow', Config.hexToRgba(liveHex, 0.32));
-    host.style.setProperty('--sf-pill-chip', Config.hexToRgba(liveHex, 0.22));
+    host.style.setProperty('--sf-pill-border', Config.hexToRgba(pillHex, 0.52));
+    host.style.setProperty('--sf-pill-glow', Config.hexToRgba(pillHex, 0.32));
+    host.style.setProperty('--sf-pill-chip', Config.hexToRgba(pillHex, 0.22));
 
     host.style.setProperty('--sf-ruler-h', `${settings.rulerHeight}px`);
-    host.style.setProperty('--sf-ruler-fill', Config.hexToRgba(primaryHex, settings.rulerOpacity));
-    host.style.setProperty('--sf-ruler-edge', Config.hexToRgba(primaryHex, Math.min(0.85, settings.rulerOpacity + 0.34)));
+    host.style.setProperty('--sf-ruler-fill', Config.hexToRgba(focusHex, settings.rulerOpacity));
+    host.style.setProperty('--sf-ruler-edge', Config.hexToRgba(focusHex, Math.min(0.85, settings.rulerOpacity + 0.34)));
 
     viewport.classList.toggle('is-smooth', Boolean(settings.smoothAnimation));
+    autoViewport.classList.toggle('is-smooth', Boolean(settings.smoothAnimation));
   }
 
   function updatePillUI() {
@@ -1228,22 +1430,31 @@
     pill.classList.toggle('is-hidden', !pillVisible);
     pill.classList.toggle('is-compact', Boolean(settings.compactPill));
     masterSwitch.setAttribute('aria-checked', settings.extensionEnabled ? 'true' : 'false');
+    focusBtn.setAttribute('aria-pressed', settings.focusActive ? 'true' : 'false');
+    focusBtn.classList.toggle('is-on', settings.extensionEnabled && settings.focusActive);
+    autoBtn.setAttribute('aria-pressed', settings.autoColorEnabled ? 'true' : 'false');
+    autoBtn.classList.toggle('is-on', settings.extensionEnabled && settings.autoColorEnabled);
+    autoBtn.title = settings.autoColorEnabled
+      ? `Auto Color is ON (${settings.autoColorScope}) · ${Config.formatShortcut(settings.autoColorShortcut)} to turn off`
+      : `Auto Color is OFF · ${Config.formatShortcut(settings.autoColorShortcut)} to turn on`;
     bubbleBtn.title = settings.extensionEnabled
-      ? `SheetFocus (${active ? 'ON' : 'Ready'})${lastActiveCellLabel ? ` · ${lastActiveCellLabel}` : ''} — click to expand`
-      : 'SheetFocus (OFF) — click to expand';
+      ? `SurajSheet (${active ? 'ON' : 'Ready'})${lastActiveCellLabel ? ` · ${lastActiveCellLabel}` : ''} — click to expand`
+      : 'SurajSheet (OFF) — click to expand';
 
     if (!settings.extensionEnabled) {
       pill.classList.add('is-disabled');
       pill.classList.remove('is-ready', 'is-active');
       focusBtn.disabled = true;
+      autoBtn.disabled = true;
       labelEl.textContent = 'Focus OFF';
-      masterSwitch.title = 'Turn SheetFocus ON';
+      masterSwitch.title = 'Turn SurajSheet ON';
       return;
     }
 
     pill.classList.remove('is-disabled');
     focusBtn.disabled = false;
-    masterSwitch.title = 'Turn SheetFocus completely OFF';
+    autoBtn.disabled = false;
+    masterSwitch.title = 'Turn SurajSheet completely OFF';
 
     const rulerOn = Boolean(settings.extensionEnabled && settings.rulerEnabled);
     rulerBtn.classList.toggle('is-on', rulerOn);
@@ -1271,18 +1482,17 @@
       pill.classList.add('is-active');
       pill.classList.remove('is-ready');
 
-      if (isPeeking && !settings.focusActive && !settings.autoColorEnabled) {
+      if (settings.focusActive) {
+        labelEl.textContent = lockedFocusCell ? `Focus ${lockedFocusCell}` : 'Focus ON';
+      } else if (isPeeking && !settings.autoColorEnabled) {
         labelEl.textContent = 'Peek';
-      } else if (settings.autoColorEnabled && !settings.focusActive) {
-        const sLabel = settings.autoColorScope === 'row' ? 'Row' : settings.autoColorScope === 'col' ? 'Col' : 'Both';
-        labelEl.textContent = `Auto · ${sLabel}`;
       } else {
-        labelEl.textContent = 'Focus ON';
+        labelEl.textContent = 'Focus';
       }
 
-      focusBtn.title = settings.autoColorEnabled && !settings.focusActive
-        ? `Auto Color Cell ON (press ${shortcutLabel} for Focus Mode)`
-        : `Click or press ${shortcutLabel} to exit Focus Mode`;
+      focusBtn.title = settings.focusActive
+        ? `Following ${lockedFocusCell || 'active cell'} — click or press ${shortcutLabel} to turn Focus off`
+        : `Click or press ${shortcutLabel} to follow the active cell`;
 
       const showCell = settings.showCellBadge && lastActiveCellLabel;
       metaBadge.style.display = 'inline-flex';
@@ -1301,7 +1511,7 @@
       pill.classList.add('is-ready');
       pill.classList.remove('is-active');
       labelEl.textContent = 'Focus';
-      focusBtn.title = `Click or press ${shortcutLabel} to highlight active row & column`;
+      focusBtn.title = `Focus is OFF · click or press ${shortcutLabel} to follow active cell`;
 
       metaBadge.style.display = 'inline-flex';
       if (settings.showCellBadge && lastActiveCellLabel && settings.quickCopyEnabled) {
@@ -1546,12 +1756,18 @@
 
     if (firstFailure) {
       if (options.live) {
-        // Avoid spamming blank/too_short while user is actively mid-typing digits
-        if (firstFailure.code === 'too_short' || firstFailure.code === 'blank') return;
+        // Suppress errors that can naturally resolve as user keeps typing the value
+        const suppressLive = new Set([
+          'too_short', 'blank', 'not_gt', 'not_gte', 'not_equal',
+          'out_of_range', 'bad_email', 'bad_domain', 'bad_date',
+          'not_in_list', 'regex_fail', 'missing_text', 'bad_prefix',
+          'bad_suffix', 'duplicate'
+        ]);
+        if (suppressLive.has(firstFailure.code)) return;
         const key = `${parsed.cell}:${firstFailure.code}:${firstFailure.message}`;
         if (key === lastValidationIssueKey) return;
       }
-      showValidationPopup(parsed.cell, firstFailure, options.live ? 2600 : 3800);
+      showValidationPopup(parsed.cell, firstFailure, options.live ? 2600 : 4000);
     } else {
       // Valid value: record for duplicate tracking on commit (including releasing old key on clear)
       if (!options.live) {
@@ -1653,13 +1869,26 @@
   // ---------------------------------------------------------------------------
   // Overlay Rendering (Crosshair, Auto Color Cell & Reading Ruler)
   // ---------------------------------------------------------------------------
-  function hideOverlay() {
-    clearDetectTimers();
+  function hideFocusOverlay() {
     viewport.classList.remove('is-visible');
     viewport.hidden = true;
     viewport.style.display = 'none';
     viewport.style.width = '0px';
     viewport.style.height = '0px';
+  }
+
+  function hideAutoOverlay() {
+    autoViewport.classList.remove('is-visible');
+    autoViewport.hidden = true;
+    autoViewport.style.display = 'none';
+    autoViewport.style.width = '0px';
+    autoViewport.style.height = '0px';
+  }
+
+  function hideOverlay() {
+    clearDetectTimers();
+    hideFocusOverlay();
+    hideAutoOverlay();
   }
 
   function cancelRulerRaf() {
@@ -1732,9 +1961,9 @@
     el.style.opacity = '1';
   }
 
-  function renderOverlay(cellRect, clipRect) {
-    if (!isOverlayWanted() || !cellRect || !clipRect) {
-      hideOverlay();
+  function renderFocusLayer(cellRect, clipRect) {
+    if (!settings.extensionEnabled || !settings.focusActive || !cellRect || !clipRect) {
+      hideFocusOverlay();
       return;
     }
 
@@ -1754,7 +1983,7 @@
     const cH = clipRect.height;
 
     if (relRight <= 0 || relBottom <= 0 || relLeft >= cW || relTop >= cH) {
-      hideOverlay();
+      hideFocusOverlay();
       return;
     }
 
@@ -1765,20 +1994,10 @@
     const cellW = Math.max(0, x2 - x1);
     const cellH = Math.max(0, y2 - y1);
 
-    let showRow = false;
-    let showCol = false;
-    let showDim = false;
-
-    if (settings.focusActive || isPeeking) {
-      const mode = settings.mode;
-      showRow = mode === 'crosshair' || mode === 'row' || mode === 'spotlight';
-      showCol = mode === 'crosshair' || mode === 'col' || mode === 'spotlight';
-      showDim = mode === 'spotlight';
-    } else if (settings.autoColorEnabled) {
-      showRow = settings.autoColorScope === 'row' || settings.autoColorScope === 'both';
-      showCol = settings.autoColorScope === 'col' || settings.autoColorScope === 'both';
-      showDim = false;
-    }
+    const mode = settings.mode;
+    const showRow = mode === 'crosshair' || mode === 'row' || mode === 'spotlight';
+    const showCol = mode === 'crosshair' || mode === 'col' || mode === 'spotlight';
+    const showDim = mode === 'spotlight';
 
     setBox(bandRowLeft, 0, y1, x1, cellH, showRow);
     setBox(bandRowRight, x2, y1, cW - x2, cellH, showRow);
@@ -1791,9 +2010,63 @@
     setBox(dimBR, x2, y2, cW - x2, cH - y2, showDim);
 
     setBox(activeRing, x1, y1, cellW, cellH, Boolean(settings.showActiveBorder));
-
-    lastCellRect = { ...cellRect };
     viewport.classList.add('is-visible');
+  }
+
+  function renderAutoLayer(cellRect, clipRect) {
+    if (!isFollowWanted() || !cellRect || !clipRect) {
+      hideAutoOverlay();
+      return;
+    }
+
+    autoViewport.hidden = false;
+    autoViewport.style.display = 'block';
+    autoViewport.style.left = `${clipRect.left}px`;
+    autoViewport.style.top = `${clipRect.top}px`;
+    autoViewport.style.width = `${clipRect.width}px`;
+    autoViewport.style.height = `${clipRect.height}px`;
+
+    const relLeft = cellRect.left - clipRect.left;
+    const relTop = cellRect.top - clipRect.top;
+    const relRight = relLeft + cellRect.width;
+    const relBottom = relTop + cellRect.height;
+
+    const cW = clipRect.width;
+    const cH = clipRect.height;
+
+    if (relRight <= 0 || relBottom <= 0 || relLeft >= cW || relTop >= cH) {
+      hideAutoOverlay();
+      return;
+    }
+
+    const x1 = Math.max(0, relLeft);
+    const y1 = Math.max(0, relTop);
+    const x2 = Math.min(cW, relRight);
+    const y2 = Math.min(cH, relBottom);
+    const cellW = Math.max(0, x2 - x1);
+    const cellH = Math.max(0, y2 - y1);
+
+    const scope = settings.autoColorScope || 'both';
+    const showRow = isPeeking && !settings.autoColorEnabled ? true : (scope === 'row' || scope === 'both');
+    const showCol = isPeeking && !settings.autoColorEnabled ? true : (scope === 'col' || scope === 'both');
+
+    setBox(autoBandRowLeft, 0, y1, x1, cellH, showRow);
+    setBox(autoBandRowRight, x2, y1, cW - x2, cellH, showRow);
+    setBox(autoBandColTop, x1, 0, cellW, y1, showCol);
+    setBox(autoBandColBottom, x1, y2, cellW, cH - y2, showCol);
+
+    setBox(autoActiveRing, x1, y1, cellW, cellH, Boolean(settings.showActiveBorder));
+    autoViewport.classList.add('is-visible');
+  }
+
+  function refreshLockedFocusLayer() {
+    if (!settings.extensionEnabled || !settings.focusActive || !lastCellRect) {
+      hideFocusOverlay();
+      return;
+    }
+    const surface = findGridSurface();
+    if (!surface || surface.clipRect.width < 40 || surface.clipRect.height < 40) return;
+    renderFocusLayer(lastCellRect, surface.clipRect);
   }
 
   // ---------------------------------------------------------------------------
@@ -2187,10 +2460,19 @@
 
     const surface = findGridSurface();
     if (!surface || surface.clipRect.width < 40 || surface.clipRect.height < 40) {
+      if (settings.focusActive) hideFocusOverlay();
+      if (isFollowWanted()) hideAutoOverlay();
       return false;
     }
 
     syncActiveCellState();
+
+    // Focus and Auto Color each follow the current selection using independent style settings.
+    const needLiveScan = Boolean(options.captureLock) || isFollowWanted() || settings.focusActive;
+    if (!needLiveScan) {
+      hideAutoOverlay();
+      return Boolean(lastCellRect);
+    }
 
     let rect = detectFromDomBorders(surface.clipRect);
     if (!rect) {
@@ -2204,11 +2486,31 @@
     }
 
     if (rect) {
-      renderOverlay(rect, surface.clipRect);
+      lastCellRect = { ...rect };
+
+      if (settings.focusActive) {
+        lockedFocusRect = { ...rect };
+        if (lastActiveCellLabel) lockedFocusCell = lastActiveCellLabel;
+        renderFocusLayer(lockedFocusRect, surface.clipRect);
+        updatePillUI();
+      }
+
+      if (isFollowWanted()) {
+        renderAutoLayer(rect, surface.clipRect);
+      } else {
+        hideAutoOverlay();
+      }
       return true;
     }
 
-    if (options.hideIfMissing) hideOverlay();
+    if (settings.focusActive) {
+      lastCellRect = null;
+      lockedFocusRect = null;
+      lockedFocusCell = lastActiveCellLabel || '';
+      hideFocusOverlay();
+      updatePillUI();
+    }
+    if (isFollowWanted()) hideAutoOverlay();
     return false;
   }
 
@@ -2254,9 +2556,11 @@
     if (!isPeeking) return;
     isPeeking = false;
     updatePillUI();
-    if (!settings.focusActive && !settings.autoColorEnabled) {
-      lastCellRect = null;
-      hideOverlay();
+    if (!settings.autoColorEnabled) {
+      hideAutoOverlay();
+    }
+    if (!settings.focusActive) {
+      hideFocusOverlay();
     }
   }
 
@@ -2267,26 +2571,52 @@
 
     const nextActive = !settings.focusActive;
     const shortcutLabel = Config.formatShortcut(settings.shortcut);
-    persistSettings({ focusActive: nextActive });
 
     if (nextActive) {
+      // Enable Focus mode and track the currently selected cell as selection changes.
+      lockedFocusRect = null;
+      lockedFocusCell = readActiveCellLabel() || lastActiveCellLabel || '';
+      persistSettings({ focusActive: true });
+
       const seed = lastClickPoint && Date.now() - lastClickPoint.ts < 30000 ? lastClickPoint : null;
-      const found = runDetection({ preferFull: !seed, seed });
-      scheduleDetect({ preferFull: true, seed, burst: true });
+      const found = runDetection({ preferFull: !seed, seed, captureLock: true });
+      scheduleDetect({ preferFull: true, seed, captureLock: true, burst: true });
 
       if (found) {
-        showToast(`Focus Cell ON &nbsp;<kbd>${escapeHtml(shortcutLabel)}</kbd> to exit`, 'on', 1500);
+        showToast(
+          `Focus ON${lockedFocusCell ? ` · <strong>${escapeHtml(lockedFocusCell)}</strong>` : ''} &nbsp;<kbd>${escapeHtml(shortcutLabel)}</kbd> to turn off`,
+          'on',
+          1700
+        );
       } else {
-        showToast(`Focus ON — click any cell to highlight &nbsp;<kbd>${escapeHtml(shortcutLabel)}</kbd>`, 'on', 2000);
+        showToast(`Focus ON — follows selected cell &nbsp;<kbd>${escapeHtml(shortcutLabel)}</kbd> to turn off`, 'on', 2000);
       }
-    } else if (!settings.autoColorEnabled) {
-      lastCellRect = null;
-      hideOverlay();
+    } else {
+      lockedFocusRect = null;
+      lockedFocusCell = '';
+      hideFocusOverlay();
+      persistSettings({ focusActive: false });
       if (source !== 'silent') {
-        showToast('Focus Cell OFF — back to normal', 'off', 1200);
+        showToast(
+          settings.autoColorEnabled
+            ? 'Focus OFF (Auto Color still following clicks)'
+            : 'Focus OFF',
+          'off',
+          1350
+        );
       }
-    } else if (source !== 'silent') {
-      showToast('Focus Mode OFF (Auto Color Cell still active)', 'off', 1350);
+    }
+  }
+
+  function setAutoColorEnabled(enabled, options = {}) {
+    if (!settings.extensionEnabled || settings.autoColorEnabled === enabled) return;
+    if (options.persist !== false) persistSettings({ autoColorEnabled: enabled });
+    else settings.autoColorEnabled = enabled;
+    if (enabled) scheduleDetect({ preferFull: true, burst: true });
+    else hideAutoOverlay();
+    updatePillUI();
+    if (options.notify) {
+      showToast(`Auto Color ${enabled ? 'ON' : 'OFF'} · ${escapeHtml(Config.formatShortcut(settings.autoColorShortcut))}`, enabled ? 'on' : 'off', 1300);
     }
   }
 
@@ -2297,17 +2627,19 @@
 
     if (!nextEnabled) {
       lastCellRect = null;
+      lockedFocusRect = null;
+      lockedFocusCell = '';
       hideOverlay();
       hideRuler({ clearPointer: true });
       hideValidationPopup();
       persistSettings({ extensionEnabled: false, focusActive: false });
-      showToast('SheetFocus completely OFF', 'off', 1300);
+      showToast('SurajSheet completely OFF', 'off', 1300);
     } else {
       const shortcutLabel = Config.formatShortcut(settings.shortcut);
       persistSettings({ extensionEnabled: true });
       if (settings.rulerEnabled) updateReadingRuler();
       if (settings.autoColorEnabled) scheduleDetect({ preferFull: true, burst: true });
-      showToast(`SheetFocus ON — press <kbd>${escapeHtml(shortcutLabel)}</kbd> to focus`, 'on', 1600);
+      showToast(`SurajSheet ON — press <kbd>${escapeHtml(shortcutLabel)}</kbd> to toggle Focus`, 'on', 1600);
     }
   }
 
@@ -2352,6 +2684,16 @@
   // ---------------------------------------------------------------------------
   // Keyboard & Pointer Listeners (Capture phase)
   // ---------------------------------------------------------------------------
+  window.addEventListener('paste', (e) => {
+    if (!settings.extensionEnabled || !settings.validationEnabled || !e.clipboardData || isExternalUiInputFocused()) return;
+    const text = e.clipboardData.getData('text/plain');
+    if (text == null || text === '') return;
+    const startCell = readActiveCellLabel() || lastActiveCellLabel;
+    if (!Config.parseCellAddress(startCell)) return;
+    // Read-only warning: never cancel or rewrite the user's paste.
+    validatePastedGrid(text, startCell);
+  }, true);
+
   window.addEventListener('keydown', (e) => {
     if (!settings.extensionEnabled) return;
 
@@ -2361,6 +2703,15 @@
       e.preventDefault();
       e.stopPropagation();
       toggleFocusMode('shortcut');
+      return;
+    }
+
+    // Auto Color Cell has its own toggle and shortcut; it never changes Focus Cell settings.
+    if (Config.matchesShortcut(e, settings.autoColorShortcut)) {
+      cancelPeekTimer();
+      e.preventDefault();
+      e.stopPropagation();
+      setAutoColorEnabled(!settings.autoColorEnabled, { persist: true, notify: true });
       return;
     }
 
@@ -2391,13 +2742,13 @@
       return;
     }
 
-    // 5. Peek Mode (Hold-to-Focus)
-    if (settings.peekModeEnabled && !settings.focusActive && !settings.autoColorEnabled && Config.isModifierOnlyKey(e.key)) {
+    // 5. Peek Mode (Hold-to-Focus — works even when Focus Mode is locked elsewhere!)
+    if (settings.peekModeEnabled && !settings.autoColorEnabled && Config.isModifierOnlyKey(e.key)) {
       if (Config.matchesPeekHold(e, settings.peekKey) && !isPeeking && !peekDelayTimer) {
         const delay = settings.peekKey === 'Alt+Shift' ? 70 : 170;
         peekDelayTimer = setTimeout(() => {
           peekDelayTimer = null;
-          if (!settings.extensionEnabled || settings.focusActive || settings.autoColorEnabled) return;
+          if (!settings.extensionEnabled || settings.autoColorEnabled) return;
           isPeeking = true;
           updatePillUI();
           const seed = lastClickPoint && Date.now() - lastClickPoint.ts < 30000 ? lastClickPoint : null;
@@ -2525,14 +2876,14 @@
   window.addEventListener('pointerdown', (e) => {
     if (e.composedPath && e.composedPath().includes(host)) return;
     lastClickPoint = { x: e.clientX, y: e.clientY, ts: Date.now() };
-    if (settings.extensionEnabled && isOverlayWanted()) {
+    if (settings.extensionEnabled && (isFollowWanted() || settings.focusActive)) {
       scheduleDetect({ seed: lastClickPoint, burst: true });
     }
   }, true);
 
   window.addEventListener('pointerup', (e) => {
     if (e.composedPath && e.composedPath().includes(host)) return;
-    if (settings.extensionEnabled && isOverlayWanted()) {
+    if (settings.extensionEnabled && (isFollowWanted() || settings.focusActive)) {
       scheduleDetect({ seed: { x: e.clientX, y: e.clientY }, preferFull: false, burst: true });
     }
   }, true);
@@ -2622,6 +2973,11 @@
   focusBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     toggleFocusMode('pill');
+  });
+
+  autoBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setAutoColorEnabled(!settings.autoColorEnabled, { persist: true, notify: true });
   });
 
   metaBadge.addEventListener('click', (e) => {
@@ -2769,24 +3125,44 @@
 
     if (!isOverlayWanted()) {
       lastCellRect = null;
+      lockedFocusRect = null;
+      lockedFocusCell = '';
       hideOverlay();
       if (notify && prevEnabled && !settings.extensionEnabled) {
-        showToast('SheetFocus completely OFF', 'off', 1200);
+        showToast('SurajSheet completely OFF', 'off', 1200);
       } else if (notify && prevActive && !settings.focusActive) {
-        showToast('Focus Cell OFF', 'off', 1100);
+        showToast('Focus Unlocked', 'off', 1100);
       }
     } else {
-      scheduleDetect({ preferFull: true, burst: true });
+      if (!settings.focusActive) {
+        lockedFocusRect = null;
+        lockedFocusCell = '';
+        hideFocusOverlay();
+      } else if (!prevActive && settings.focusActive) {
+        // Newly enabled via popup — detect and follow the current active cell.
+        lockedFocusRect = null;
+        lockedFocusCell = readActiveCellLabel() || lastActiveCellLabel || '';
+        scheduleDetect({ preferFull: true, captureLock: true, burst: true });
+      } else {
+        refreshLockedFocusLayer();
+      }
+
+      if (!isFollowWanted()) {
+        hideAutoOverlay();
+      } else {
+        scheduleDetect({ preferFull: true, burst: true });
+      }
+
       if (notify && !prevActive && settings.focusActive) {
         const s = Config.formatShortcut(settings.shortcut);
-        showToast(`Focus Cell ON &nbsp;<kbd>${escapeHtml(s)}</kbd> to exit`, 'on', 1400);
+        showToast(`Focus ON${lockedFocusCell ? ` · <strong>${escapeHtml(lockedFocusCell)}</strong>` : ''} &nbsp;<kbd>${escapeHtml(s)}</kbd> to turn off`, 'on', 1500);
       } else if (notify && !prevAuto && settings.autoColorEnabled) {
         const scopeName = settings.autoColorScope === 'row'
           ? 'Complete Row'
           : settings.autoColorScope === 'col'
             ? 'Complete Column'
             : 'Row + Column';
-        showToast(`Auto Color Cell ON (${scopeName})`, 'on', 1400);
+        showToast(`Auto Color ON (${scopeName})`, 'on', 1400);
       }
     }
   }
@@ -2842,6 +3218,11 @@
       sendResponse({ ok: true, rulerEnabled: settings.rulerEnabled });
       return false;
     }
+    if (message.type === 'SHEETFOCUS_SET_AUTO_COLOR') {
+      setAutoColorEnabled(Boolean(message.enabled), { persist: false, notify: false });
+      sendResponse({ ok: true, autoColorEnabled: settings.autoColorEnabled });
+      return false;
+    }
     if (message.type === 'SHEETFOCUS_SET_COMPACT') {
       setCompactPill(Boolean(message.compact), false);
       sendResponse({ ok: true, compactPill: settings.compactPill });
@@ -2849,13 +3230,13 @@
     }
     if (message.type === 'SHEETFOCUS_APPLY_STYLE') {
       const stylePatch = {};
-      if (typeof message.color === 'string') {
-        stylePatch.color = message.color;
-        stylePatch.autoColorHex = message.color;
-      }
+      if (typeof message.color === 'string') stylePatch.color = message.color;
+      if (typeof message.autoColorHex === 'string') stylePatch.autoColorHex = message.autoColorHex;
       if (typeof message.mode === 'string') stylePatch.mode = message.mode;
       if (typeof message.autoColorScope === 'string') stylePatch.autoColorScope = message.autoColorScope;
       if (typeof message.opacity === 'number') stylePatch.opacity = message.opacity;
+      if (typeof message.autoColorOpacity === 'number') stylePatch.autoColorOpacity = message.autoColorOpacity;
+      if (typeof message.dimOpacity === 'number') stylePatch.dimOpacity = message.dimOpacity;
       applyIncomingSettings({ ...settings, ...stylePatch }, false);
       sendResponse({ ok: true });
       return false;

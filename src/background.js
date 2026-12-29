@@ -25,7 +25,7 @@ function updateBadge(settings) {
     chrome.action.setBadgeTextColor?.({ color: '#ffffff' });
   } else if (settings.autoColorEnabled) {
     chrome.action.setBadgeText({ text: 'AUTO' });
-    chrome.action.setBadgeBackgroundColor({ color: settings.color || '#10b981' });
+    chrome.action.setBadgeBackgroundColor({ color: settings.autoColorHex || '#3b82f6' });
     chrome.action.setBadgeTextColor?.({ color: '#ffffff' });
   } else {
     chrome.action.setBadgeText({ text: '' });

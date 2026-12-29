@@ -1,19 +1,22 @@
-# SheetFocus — Excel-Style Focus Cell for Google Sheets
+# SurajSheet — Excel-Style Focus Cell for Google Sheets
+
+**Website:** [surajyadav011.github.io/sheetfocus](https://surajyadav011.github.io/sheetfocus/)
 
 A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's **Focus Cell** and smart data-entry guides to Google Sheets **without modifying your data, formulas, cell colors, or edit history**.
 
-## Features (v1.3.0)
+## Features (v1.5.0)
 - **Smart Data Validation Toast (Local Check):**
   - Set rules per column (e.g. `Col A · Number · 10 digits`, `Col B · Phone · 10 digits`, `Text Only`, `Email`, `No Blank`, `No Duplicate`).
-  - Flags alphabets, extra/missing digits, wrong formats, accidental blanks, and session duplicates with a small non-blocking warning pop-up — **zero changes to sheet data**.
+  - Checks typing, cell commits, and pasted ranges with a small non-blocking warning pop-up — **zero changes to sheet data**.
+  - Duplicate checks use values entered, pasted, or visited during this extension session; a complete scan of untouched existing cells needs Google Sheets API access.
 - **Compact / Minimal Pill Mode:** Collapse the floating pill into a tiny draggable status bubble with one click (or toggle in **Settings**). Click the bubble anytime to expand back.
-- **Auto Color Cell (Complete Row / Column / Both):** Always-on translucent highlight mode independent of Focus toggle. Choose **Complete Row**, **Complete Column**, or **Both** plus presets or a custom color picker.
+- **Auto Color Cell (Complete Row / Column / Both):** Independent click-follow highlight with its own color, intensity, scope, and toggle shortcut (`Alt+Shift+A` by default). It does not change Focus Cell settings.
 - **Required Columns Gate (Guided Manual Data Entry):**
   - Configure 1, 2, or more required columns with optional titles (e.g. `A:Name, B:Phone` or `A, D`).
   - Live progress chips (`A✓`, `B○`) appear on the floating pill; clicking a chip jumps to that cell in the current row.
-  - On `Enter`, `Tab`, or `ArrowDown`, if any required column in the row is still empty, SheetFocus stays on the row and focuses the next missing required column. Once all are filled, it advances smoothly to the next row.
+  - On `Enter`, `Tab`, or `ArrowDown`, if any required column in the row is still empty, SurajSheet stays on the row and focuses the next missing required column. Once all are filled, it advances smoothly to the next row.
   - Need to skip an empty/header row? Press **`Alt+Shift+N`** (customizable in **Settings**) or click the Skip icon `⏭` on the pill.
-- **Instant Row & Column Highlight (`Alt+S`):** Press once to highlight the active row & column; press again to return to normal.
+- **Live Focus Cell (`Alt+S`):** Press once to follow and highlight the active cell's row/column; clicking or navigating to another cell moves the highlight with it. Press again to turn Focus off.
 - **Master ON/OFF Toggle:** Top of the popup **and** the draggable on-sheet floating pill. Turning it **OFF** completely disables overlay, shortcut, Peek Mode, and Reading Ruler.
 - **Peek Mode (Hold-to-Focus):** Hold a key (default `Alt`; options: `Alt`, `Ctrl`, `Alt+Shift`, `Shift`) to temporarily view the crosshair — release to hide instantly. Includes its own ON/OFF toggle and tap-delay guard so `Alt+S` never flickers.
 - **Reading Ruler Mode:** Horizontal translucent guide band that follows your mouse cursor smoothly **without selecting any cell** — ideal for fast auditing. Adjustable height & opacity + quick button on the floating pill.
@@ -22,7 +25,7 @@ A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's *
   - Pin your active data-entry column (`Alt+P` or Pin icon) **or** let auto-track remember the last cell where you typed/pressed Enter.
   - The moment you drift to another column, the highlight **automatically shifts color** (default Warm Amber) and a glowing **`↩ D14`** chip appears on the pill.
   - Click **`↩ D14`** to jump straight back to your data-entry cell!
-- **Custom Shortcut Recorder:** Change your toggle shortcut in **Settings** with validation & conflict warnings.
+- **Custom Shortcut Recorders:** Configure Focus Cell (`Alt+S`), Auto Color Cell (`Alt+Shift+A`), and Skip Row shortcuts separately in **Settings**, with conflict warnings.
 - **4 Highlight Modes:** Crosshair, Row Only, Column Only, Spotlight + 6 color presets + custom color picker + live interactive mini-sheet preview.
 
 ## Project Structure
@@ -62,6 +65,7 @@ Individual commands:
 | Action | Default | Customizable |
 |---|---|---|
 | Toggle Focus Mode | `Alt + S` | Yes (Settings tab) |
+| Toggle Auto Color Cell | `Alt + Shift + A` | Yes (Settings tab) |
 | Skip to Next Row (Gate) | `Alt + Shift + N` | Yes (Settings tab) |
 | Peek Mode (Hold) | Hold `Alt` | Yes (Entry Tools tab) |
 | Pin / Unpin Entry Column | `Alt + P` | Toggle ON/OFF |

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "SheetFocus — Excel-Style Focus Cell for Google Sheets",
-  "short_name": "SheetFocus",
-  "version": "1.3.2",
+  "name": "SurajSheet — Focus Cell for Google Sheets",
+  "short_name": "SurajSheet",
+  "version": "1.5.0",
   "description": "Excel-style active row & column crosshair highlight for Google Sheets with zero impact on data or formatting. Toggle with Alt+S or customize your shortcut.",
   "permissions": [
     "storage"
@@ -15,7 +15,7 @@
   },
   "action": {
     "default_popup": "popup/popup.html",
-    "default_title": "SheetFocus — Focus Cell",
+    "default_title": "SurajSheet — Focus Cell",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",

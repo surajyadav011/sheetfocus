@@ -41,12 +41,14 @@ assert.equal(
 
 // Shortcut validation & collision detection
 assert.equal(C.formatShortcut(C.DEFAULT_NEXT_ROW_SHORTCUT), 'Alt+Shift+N');
+assert.equal(C.formatShortcut(C.DEFAULT_AUTO_COLOR_SHORTCUT), 'Alt+Shift+A');
 assert.equal(C.validateShortcut({ alt: false, ctrl: false, shift: false, meta: false, code: 'KeyS', key: 'S' }).ok, false);
 assert.equal(C.validateShortcut({ alt: false, ctrl: true, shift: true, meta: false, code: 'KeyH', key: 'H' }).ok, true);
 assert.equal(C.validateShortcut({ alt: false, ctrl: true, shift: false, meta: false, code: 'KeyC', key: 'C' }).level, 'warning');
 assert.equal(C.validateShortcut({ alt: false, ctrl: false, shift: false, meta: false, code: 'F9', key: 'F9' }).ok, true);
 assert.equal(C.validateShortcut(C.DEFAULT_SHORTCUT, C.DEFAULT_SHORTCUT).ok, false, 'Must reject duplicate shortcut');
 assert.equal(C.validateShortcut(C.DEFAULT_NEXT_ROW_SHORTCUT, C.DEFAULT_SHORTCUT).ok, true);
+assert.equal(C.validateShortcut(C.DEFAULT_AUTO_COLOR_SHORTCUT, [C.DEFAULT_NEXT_ROW_SHORTCUT, C.DEFAULT_AUTO_COLOR_SHORTCUT]).ok, false);
 
 // Peek hold matching
 assert.equal(C.matchesPeekHold({ altKey: true, ctrlKey: false, shiftKey: false, metaKey: false }, 'Alt'), true);
@@ -92,7 +94,7 @@ const cleaned = C.sanitizeSettings({
 assert.equal(cleaned.color, C.DEFAULT_SETTINGS.color);
 assert.equal(cleaned.anchorDriftColor, C.DEFAULT_SETTINGS.anchorDriftColor);
 assert.equal(cleaned.autoColorHex, C.DEFAULT_SETTINGS.autoColorHex);
-assert.equal(cleaned.autoColorScope, 'row');
+assert.equal(cleaned.autoColorScope, C.DEFAULT_SETTINGS.autoColorScope);
 assert.equal(cleaned.autoColorEnabled, true);
 assert.equal(cleaned.requiredColsEnabled, true);
 assert.equal(cleaned.requiredColsSpec, 'A:Name, C:Amount');
@@ -106,6 +108,8 @@ assert.equal(cleaned.mode, 'crosshair');
 assert.equal(cleaned.peekKey, 'Alt');
 assert.equal(cleaned.peekModeEnabled, false);
 assert.equal(cleaned.rulerEnabled, true);
+assert.equal(cleaned.autoColorOpacity, C.DEFAULT_SETTINGS.autoColorOpacity);
+assert.equal(C.formatShortcut(cleaned.autoColorShortcut), 'Alt+Shift+A');
 
 // Color helper
 assert.equal(C.hexToRgba('#10b981', 0.2), 'rgba(16, 185, 129, 0.2)');
@@ -129,10 +133,22 @@ assert.equal(C.validateCellValue('98765 43210', phoneRule).ok, true);
 assert.equal(C.validateCellValue('987654321a', phoneRule).code, 'non_digit');
 assert.equal(C.validateCellValue('98765432101', phoneRule).code, 'too_long');
 assert.equal(C.validateCellValue('98765', phoneRule).code, 'too_short');
+const anyPhone = C.sanitizeValidationRule({ col: 'B', type: 'phone', operator: 'none' });
+assert.equal(C.validateCellValue('---', anyPhone).code, 'missing_phone_digits');
+assert.equal(C.validateCellValue('+1 (555) 010-2020', anyPhone).ok, true);
+
+const amountRange = C.sanitizeValidationRule({ col: 'C', type: 'number', operator: 'between', value: '', value2: '500' });
+assert.equal(C.validateCellValue('450', amountRange).ok, true);
+assert.equal(C.validateCellValue('501', amountRange).code, 'out_of_range');
+const phoneRange = C.sanitizeValidationRule({ col: 'B', type: 'phone', operator: 'between', value: '', value2: '12' });
+assert.equal(C.validateCellValue('1234567890123', phoneRange).code, 'too_long');
 
 const textRule = C.sanitizeValidationRule({ col: 'D', type: 'text', label: 'Name' });
 assert.equal(C.validateCellValue('Suraj Yadav', textRule).ok, true);
 assert.equal(C.validateCellValue('Suraj1', textRule).code, 'digit_in_text');
+const exactTextRule = C.sanitizeValidationRule({ col: 'D', type: 'text', operator: 'equals', value: 'Ready' });
+assert.equal(C.validateCellValue('ready', exactTextRule).ok, true);
+assert.equal(C.validateCellValue('Pending', exactTextRule).code, 'text_not_equal');
 
 const emailRule = C.sanitizeValidationRule({ col: 'E', type: 'email' });
 assert.equal(C.validateCellValue('user@example.com', emailRule).ok, true);
@@ -156,4 +172,4 @@ assert.equal(cleanedCompact.compactPill, true);
 assert.equal(cleanedCompact.validationEnabled, true);
 assert.equal(cleanedCompact.validationRules.length, 1);
 
-console.log('All SheetFocus config unit tests passed!');
+console.log('All SurajSheet config unit tests passed!');

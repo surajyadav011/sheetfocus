@@ -19,6 +19,15 @@
     key: 'N'
   });
 
+  const DEFAULT_AUTO_COLOR_SHORTCUT = Object.freeze({
+    alt: true,
+    ctrl: false,
+    shift: true,
+    meta: false,
+    code: 'KeyA',
+    key: 'A'
+  });
+
   const COLOR_PRESETS = Object.freeze([
     { id: 'emerald', name: 'Excel Emerald', hex: '#10b981', ring: '#059669' },
     { id: 'azure',   name: 'Sheets Blue',   hex: '#3b82f6', ring: '#1d4ed8' },
@@ -42,13 +51,66 @@
   ]);
 
   const VALIDATION_TYPES = Object.freeze([
-    { id: 'number',   label: 'Number',       needsDigits: true,  hint: 'Digits only (optional exact count)' },
-    { id: 'phone',    label: 'Phone',        needsDigits: true,  hint: 'Phone digits (default 10)' },
-    { id: 'text',     label: 'Text Only',    needsDigits: false, hint: 'No digits allowed' },
-    { id: 'email',    label: 'Email',        needsDigits: false, hint: 'Valid email address' },
-    { id: 'notEmpty', label: 'No Blank',     needsDigits: false, hint: 'Warn if left empty' },
-    { id: 'unique',   label: 'No Duplicate', needsDigits: false, hint: 'Warn if repeated in column' }
+    { id: 'number',   label: 'Number',       tag: 'NUM',  defaultOp: 'none',      hint: 'Numbers, decimals, comparisons & digit rules' },
+    { id: 'phone',    label: 'Phone',        tag: 'TEL',  defaultOp: 'digits_eq', hint: 'Phone digits with exact/min/max length' },
+    { id: 'text',     label: 'Text Only',    tag: 'TXT',  defaultOp: 'none',      hint: 'Letters only, length, contains or regex' },
+    { id: 'email',    label: 'Email',        tag: 'MAIL', defaultOp: 'none',      hint: 'Valid email address & optional domain' },
+    { id: 'date',     label: 'Date',         tag: 'DATE', defaultOp: 'none',      hint: 'Valid date (DD/MM/YYYY or YYYY-MM-DD)' },
+    { id: 'list',     label: 'Allowed List', tag: 'LIST', defaultOp: 'in_list',   hint: 'Comma-separated allowed choices' },
+    { id: 'notEmpty', label: 'No Blank',     tag: 'REQ',  defaultOp: 'none',      hint: 'Warn if left empty' },
+    { id: 'unique',   label: 'No Duplicate', tag: 'UNIQ', defaultOp: 'none',      hint: 'Warn if value repeats in column' }
   ]);
+
+  const VALIDATION_OPERATORS = Object.freeze({
+    number: [
+      { id: 'none',       label: 'None (Any number)',       input: 'none' },
+      { id: 'eq',         label: 'Equal to (=)',            input: 'number', placeholder: 'e.g. 100' },
+      { id: 'neq',        label: 'Not equal to (≠)',        input: 'number', placeholder: 'e.g. 0' },
+      { id: 'gt',         label: 'More than (>)',           input: 'number', placeholder: 'e.g. 0' },
+      { id: 'gte',        label: 'Greater or equal (≥)',    input: 'number', placeholder: 'e.g. 100' },
+      { id: 'lt',         label: 'Less than (<)',           input: 'number', placeholder: 'e.g. 5000' },
+      { id: 'lte',        label: 'Less or equal (≤)',       input: 'number', placeholder: 'e.g. 1000' },
+      { id: 'between',    label: 'Between (Min – Max)',     input: 'range',  placeholder: 'Min', placeholder2: 'Max' },
+      { id: 'digits_eq',  label: 'Exact digits (=)',        input: 'digits', placeholder: 'e.g. 10' },
+      { id: 'digits_gte', label: 'Min digits (≥)',          input: 'digits', placeholder: 'e.g. 4' },
+      { id: 'digits_lte', label: 'Max digits (≤)',          input: 'digits', placeholder: 'e.g. 6' }
+    ],
+    phone: [
+      { id: 'digits_eq',  label: 'Exact digits (=)',        input: 'digits', placeholder: '10' },
+      { id: 'digits_gte', label: 'Min digits (≥)',          input: 'digits', placeholder: '8' },
+      { id: 'digits_lte', label: 'Max digits (≤)',          input: 'digits', placeholder: '12' },
+      { id: 'between',    label: 'Digit range (Min – Max)', input: 'range',  placeholder: 'Min', placeholder2: 'Max' },
+      { id: 'none',       label: 'None (Valid phone)',      input: 'none' }
+    ],
+    text: [
+      { id: 'none',        label: 'None (Letters only)',    input: 'none' },
+      { id: 'min_len',     label: 'Min characters (≥)',     input: 'digits', placeholder: 'e.g. 3' },
+      { id: 'max_len',     label: 'Max characters (≤)',     input: 'digits', placeholder: 'e.g. 40' },
+      { id: 'exact_len',   label: 'Exact characters (=)',   input: 'digits', placeholder: 'e.g. 5' },
+      { id: 'contains',    label: 'Must contain text',      input: 'text',   placeholder: 'e.g. INV' },
+      { id: 'equals',      label: 'Must equal text',        input: 'text',   placeholder: 'e.g. Pending' },
+      { id: 'not_equals',  label: 'Must not equal text',    input: 'text',   placeholder: 'e.g. N/A' },
+      { id: 'starts_with', label: 'Starts with',            input: 'text',   placeholder: 'e.g. Mr.' },
+      { id: 'ends_with',   label: 'Ends with',              input: 'text',   placeholder: 'e.g. Ltd' },
+      { id: 'regex',       label: 'Matches regex pattern',  input: 'text',   placeholder: 'e.g. ^[A-Z]{2}\\d+$' }
+    ],
+    email: [
+      { id: 'none',      label: 'None (Valid email)',       input: 'none' },
+      { id: 'ends_with', label: 'Must match domain',        input: 'text', placeholder: 'e.g. @gmail.com' }
+    ],
+    date: [
+      { id: 'none', label: 'Valid date (DD/MM/YYYY)', input: 'none' }
+    ],
+    list: [
+      { id: 'in_list', label: 'One of allowed values', input: 'text', placeholder: 'e.g. Yes, No, Pending' }
+    ],
+    notEmpty: [
+      { id: 'none', label: 'Must not be empty', input: 'none' }
+    ],
+    unique: [
+      { id: 'none', label: 'No duplicate in column', input: 'none' }
+    ]
+  });
 
   const DEFAULT_SETTINGS = Object.freeze({
     extensionEnabled: true,
@@ -83,10 +145,12 @@
     anchorColorShift: true,
     anchorDriftColor: '#f59e0b',
 
-    // Auto Color Cell (complete row / complete column / both)
+    // Auto Color Cell / Auto Focus (follows every click with its own independent color & scope)
     autoColorEnabled: false,
-    autoColorScope: 'row', // 'row' | 'col' | 'both'
+    autoColorScope: 'both', // 'row' | 'col' | 'both'
     autoColorHex: '#3b82f6',
+    autoColorOpacity: 0.16,
+    autoColorShortcut: { ...DEFAULT_AUTO_COLOR_SHORTCUT },
 
     // Required Columns Gate (manual guided flow — won't advance row until all filled)
     requiredColsEnabled: false,
@@ -99,7 +163,18 @@
     // Smart Data Validation (local check — never alters sheet data)
     validationEnabled: false,
     validationRules: [
-      { id: 'default_phone', col: 'B', type: 'phone', digits: 10, allowBlank: true, label: 'Phone' }
+      {
+        id: 'default_phone',
+        col: 'B',
+        type: 'phone',
+        operator: 'digits_eq',
+        value: '10',
+        value2: '',
+        digits: 10,
+        allowBlank: true,
+        enabled: true,
+        label: 'Phone'
+      }
     ]
   });
 
@@ -188,7 +263,8 @@
       };
     }
     const label = formatShortcut(shortcut);
-    if (otherShortcut && formatShortcut(otherShortcut) === label) {
+    const otherShortcuts = Array.isArray(otherShortcut) ? otherShortcut : (otherShortcut ? [otherShortcut] : []);
+    if (otherShortcuts.some((other) => formatShortcut(other) === label)) {
       return {
         ok: false,
         level: 'error',
@@ -303,19 +379,66 @@
     return entry.label ? `${entry.col} (${entry.label})` : entry.col;
   }
 
+  function getOperatorsForType(type) {
+    return VALIDATION_OPERATORS[type] || VALIDATION_OPERATORS.number;
+  }
+
+  function getOperatorMeta(type, operatorId) {
+    const ops = getOperatorsForType(type);
+    return ops.find((o) => o.id === operatorId) || ops[0];
+  }
+
   function sanitizeValidationRule(raw, idx = 0) {
     if (!raw || typeof raw !== 'object') return null;
     const colRaw = String(raw.col || '').trim().toUpperCase();
     if (!/^[A-Z]{1,3}$/.test(colRaw)) return null;
 
-    const validTypes = new Set(VALIDATION_TYPES.map((t) => t.id));
-    const type = validTypes.has(raw.type) ? raw.type : 'number';
+    const typeMeta = VALIDATION_TYPES.find((t) => t.id === raw.type) || VALIDATION_TYPES[0];
+    const type = typeMeta.id;
+    const ops = getOperatorsForType(type);
+    const validOps = new Set(ops.map((o) => o.id));
 
-    let digits = Number(raw.digits);
-    if (!Number.isFinite(digits) || digits <= 0) {
-      digits = type === 'phone' ? 10 : 0;
-    } else {
-      digits = Math.min(30, Math.max(1, Math.round(digits)));
+    // Migrate legacy v1.3.x rules cleanly when operator is missing
+    let operator = typeof raw.operator === 'string' && validOps.has(raw.operator) ? raw.operator : '';
+    let legacyDigits = Number(raw.digits);
+    if (!Number.isFinite(legacyDigits) || legacyDigits < 0) legacyDigits = 0;
+
+    if (!operator) {
+      if (type === 'phone') {
+        operator = 'digits_eq';
+      } else if (type === 'number' && legacyDigits > 0) {
+        operator = 'digits_eq';
+      } else {
+        operator = typeMeta.defaultOp || 'none';
+      }
+    }
+
+    const opMeta = getOperatorMeta(type, operator);
+
+    let value = raw.value != null ? String(raw.value).trim().slice(0, 160) : '';
+    let value2 = raw.value2 != null ? String(raw.value2).trim().slice(0, 40) : '';
+
+    if (!value && opMeta.input === 'digits') {
+      if (legacyDigits > 0) value = String(Math.min(30, Math.round(legacyDigits)));
+      else if (type === 'phone' && operator === 'digits_eq') value = '10';
+    }
+
+    // Normalize digits count for legacy compatibility
+    let digits = 0;
+    if (opMeta.input === 'digits') {
+      const n = Number(value);
+      if (Number.isFinite(n) && n > 0) {
+        digits = Math.min(type === 'text' ? 500 : 30, Math.round(n));
+        value = String(digits);
+      } else if (type === 'phone' && operator === 'digits_eq') {
+        digits = 10;
+        value = '10';
+      } else {
+        value = '';
+      }
+    } else if (opMeta.input === 'none') {
+      value = '';
+      value2 = '';
     }
 
     const id = typeof raw.id === 'string' && raw.id.trim()
@@ -324,8 +447,9 @@
 
     const label = typeof raw.label === 'string' ? raw.label.trim().slice(0, 24) : '';
     const allowBlank = type === 'notEmpty' ? false : (typeof raw.allowBlank === 'boolean' ? raw.allowBlank : true);
+    const enabled = typeof raw.enabled === 'boolean' ? raw.enabled : true;
 
-    return { id, col: colRaw, type, digits, allowBlank, label };
+    return { id, col: colRaw, type, operator, value, value2, digits, allowBlank, enabled, label };
   }
 
   function sanitizeValidationRules(rawList) {
@@ -333,27 +457,80 @@
       return DEFAULT_SETTINGS.validationRules.map((r) => ({ ...r }));
     }
     const out = [];
-    for (let i = 0; i < rawList.length && out.length < 20; i++) {
+    for (let i = 0; i < rawList.length && out.length < 25; i++) {
       const cleaned = sanitizeValidationRule(rawList[i], i);
       if (cleaned) out.push(cleaned);
     }
     return out;
   }
 
+  function describeValidationCondition(rule) {
+    if (!rule) return '';
+    const v = rule.value || '';
+    const v2 = rule.value2 || '';
+    switch (rule.operator) {
+      case 'eq':          return v ? `= ${v}` : 'Equal';
+      case 'neq':         return v ? `≠ ${v}` : 'Not equal';
+      case 'gt':          return v ? `> ${v}` : 'More than';
+      case 'gte':         return v ? `≥ ${v}` : 'At least';
+      case 'lt':          return v ? `< ${v}` : 'Less than';
+      case 'lte':         return v ? `≤ ${v}` : 'At most';
+      case 'between':     return rule.type === 'phone' ? `${v || '0'}–${v2 || '∞'} digits` : `${v || '−∞'} to ${v2 || '∞'}`;
+      case 'digits_eq':   return `${v || 10} digits`;
+      case 'digits_gte':  return `≥ ${v || 1} digits`;
+      case 'digits_lte':  return `≤ ${v || 1} digits`;
+      case 'min_len':     return `≥ ${v || 1} chars`;
+      case 'max_len':     return `≤ ${v || 1} chars`;
+      case 'exact_len':   return `${v || 1} chars`;
+      case 'contains':    return v ? `Contains "${v}"` : 'Contains';
+      case 'equals':      return v ? `= "${v}"` : 'Equals text';
+      case 'not_equals':  return v ? `≠ "${v}"` : 'Not equal text';
+      case 'starts_with': return v ? `Starts "${v}"` : 'Starts with';
+      case 'ends_with':   return v ? (rule.type === 'email' ? `Domain ${v}` : `Ends "${v}"`) : 'Ends with';
+      case 'regex':       return v ? `Regex /${v}/` : 'Regex';
+      case 'in_list':     return v ? `In [${v}]` : 'Allowed list';
+      default: {
+        if (rule.type === 'number') return 'Any number';
+        if (rule.type === 'phone') return 'Valid phone';
+        if (rule.type === 'text') return 'Letters only';
+        if (rule.type === 'email') return 'Valid email';
+        if (rule.type === 'date') return 'Valid date';
+        if (rule.type === 'notEmpty') return 'Required';
+        if (rule.type === 'unique') return 'No duplicate';
+        return 'Check';
+      }
+    }
+  }
+
   function describeValidationRule(rule) {
     if (!rule) return '';
     const colTitle = rule.label ? `Col ${rule.col} (${rule.label})` : `Col ${rule.col}`;
-    if (rule.type === 'phone') return `${colTitle} · Phone (${rule.digits || 10} digits)`;
-    if (rule.type === 'number') {
-      return rule.digits > 0
-        ? `${colTitle} · ${rule.digits}-digit Number`
-        : `${colTitle} · Number only`;
+    const typeMeta = VALIDATION_TYPES.find((t) => t.id === rule.type);
+    const cond = describeValidationCondition(rule);
+    return `${colTitle} · ${typeMeta ? typeMeta.label : rule.type} (${cond})`;
+  }
+
+  function parseFlexibleNumber(str) {
+    const cleaned = String(str || '').replace(/,/g, '').trim();
+    if (!cleaned || !/^[+-]?(\d+(\.\d+)?|\.\d+)$/.test(cleaned)) return NaN;
+    return Number(cleaned);
+  }
+
+  function isValidDateString(str) {
+    const s = String(str || '').trim();
+    // Support YYYY-MM-DD, YYYY/MM/DD, DD/MM/YYYY, DD-MM-YYYY
+    let y, m, d;
+    let m1 = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/);
+    if (m1) {
+      y = Number(m1[1]); m = Number(m1[2]); d = Number(m1[3]);
+    } else {
+      let m2 = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+      if (!m2) return false;
+      d = Number(m2[1]); m = Number(m2[2]); y = Number(m2[3]);
     }
-    if (rule.type === 'text') return `${colTitle} · Text only`;
-    if (rule.type === 'email') return `${colTitle} · Email`;
-    if (rule.type === 'notEmpty') return `${colTitle} · No Blank`;
-    if (rule.type === 'unique') return `${colTitle} · No Duplicate`;
-    return colTitle;
+    if (y < 1900 || y > 2199 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
   }
 
   /**
@@ -361,9 +538,10 @@
    * seenMap is an optional Map(normalizedValue -> firstCellAddress) for 'unique'.
    */
   function validateCellValue(rawValue, rule, context = {}) {
-    if (!rule) return { ok: true };
+    if (!rule || rule.enabled === false) return { ok: true };
     const value = String(rawValue == null ? '' : rawValue).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
     const colName = rule.label ? `Col ${rule.col} (${rule.label})` : `Col ${rule.col}`;
+    const op = rule.operator || 'none';
 
     if (!value) {
       if (rule.type === 'notEmpty' || !rule.allowBlank) {
@@ -378,7 +556,8 @@
     }
 
     if (rule.type === 'number') {
-      if (rule.digits > 0) {
+      const isDigitOp = op === 'digits_eq' || op === 'digits_gte' || op === 'digits_lte';
+      if (isDigitOp) {
         const badMatch = value.match(/[^\d]/);
         if (badMatch) {
           const ch = badMatch[0];
@@ -387,30 +566,29 @@
             ok: false,
             code: 'non_digit',
             title: isLetter ? 'Alphabet Found' : 'Invalid Character',
-            message: `${colName}: "${ch}" not allowed — enter ${rule.digits} digits only.`
+            message: `${colName}: "${ch}" not allowed — digits only.`
           };
         }
-        if (value.length > rule.digits) {
-          return {
-            ok: false,
-            code: 'too_long',
-            title: 'Extra Digits',
-            message: `${colName}: ${value.length} digits entered — expected exactly ${rule.digits}.`
-          };
-        }
-        if (value.length < rule.digits) {
-          return {
-            ok: false,
-            code: 'too_short',
-            title: 'Missing Digits',
-            message: `${colName}: only ${value.length} digits entered — expected ${rule.digits}.`
-          };
+        const target = Number(rule.value || rule.digits || 0);
+        if (target > 0) {
+          if (op === 'digits_eq') {
+            if (value.length > target) {
+              return { ok: false, code: 'too_long', title: 'Extra Digits', message: `${colName}: ${value.length} digits entered — expected exactly ${target}.` };
+            }
+            if (value.length < target) {
+              return { ok: false, code: 'too_short', title: 'Missing Digits', message: `${colName}: only ${value.length} digits — expected ${target}.` };
+            }
+          } else if (op === 'digits_gte' && value.length < target) {
+            return { ok: false, code: 'too_short', title: 'Too Few Digits', message: `${colName}: ${value.length} digits — minimum ${target} required.` };
+          } else if (op === 'digits_lte' && value.length > target) {
+            return { ok: false, code: 'too_long', title: 'Too Many Digits', message: `${colName}: ${value.length} digits — maximum ${target} allowed.` };
+          }
         }
         return { ok: true };
       }
 
-      const numRe = /^[+-]?((\d{1,3}(,\d{3})*|\d+)(\.\d+)?|\.\d+)$/;
-      if (!numRe.test(value)) {
+      const num = parseFlexibleNumber(value);
+      if (!Number.isFinite(num)) {
         const alpha = value.match(/[a-zA-Z]/);
         return {
           ok: false,
@@ -421,69 +599,162 @@
             : `${colName}: "${value}" is not a valid number.`
         };
       }
+
+      const v1 = parseFlexibleNumber(rule.value);
+      const v2 = parseFlexibleNumber(rule.value2);
+
+      if (op === 'eq' && Number.isFinite(v1) && num !== v1) {
+        return { ok: false, code: 'not_equal', title: 'Must Equal Target', message: `${colName}: ${value} ≠ ${rule.value} (must equal ${rule.value}).` };
+      }
+      if (op === 'neq' && Number.isFinite(v1) && num === v1) {
+        return { ok: false, code: 'equal_disallowed', title: 'Disallowed Value', message: `${colName}: value must not be equal to ${rule.value}.` };
+      }
+      if (op === 'gt' && Number.isFinite(v1) && !(num > v1)) {
+        return { ok: false, code: 'not_gt', title: 'Too Small', message: `${colName}: ${value} must be more than ${rule.value}.` };
+      }
+      if (op === 'gte' && Number.isFinite(v1) && !(num >= v1)) {
+        return { ok: false, code: 'not_gte', title: 'Below Minimum', message: `${colName}: ${value} must be ≥ ${rule.value}.` };
+      }
+      if (op === 'lt' && Number.isFinite(v1) && !(num < v1)) {
+        return { ok: false, code: 'not_lt', title: 'Too High', message: `${colName}: ${value} must be less than ${rule.value}.` };
+      }
+      if (op === 'lte' && Number.isFinite(v1) && !(num <= v1)) {
+        return { ok: false, code: 'not_lte', title: 'Exceeds Maximum', message: `${colName}: ${value} must be ≤ ${rule.value}.` };
+      }
+      if (op === 'between') {
+        const hasMin = Number.isFinite(v1);
+        const hasMax = Number.isFinite(v2);
+        if (hasMin && hasMax) {
+          const lo = Math.min(v1, v2);
+          const hi = Math.max(v1, v2);
+          if (num < lo || num > hi) {
+            return { ok: false, code: 'out_of_range', title: 'Out of Range', message: `${colName}: ${value} must be between ${lo} and ${hi}.` };
+          }
+        } else if (hasMin && num < v1) {
+          return { ok: false, code: 'out_of_range', title: 'Below Range', message: `${colName}: ${value} must be ≥ ${v1}.` };
+        } else if (hasMax && num > v2) {
+          return { ok: false, code: 'out_of_range', title: 'Above Range', message: `${colName}: ${value} must be ≤ ${v2}.` };
+        }
+      }
       return { ok: true };
     }
 
     if (rule.type === 'phone') {
       const alpha = value.match(/[a-zA-Z]/);
       if (alpha) {
-        return {
-          ok: false,
-          code: 'non_digit',
-          title: 'Alphabet in Phone',
-          message: `${colName}: letter "${alpha[0]}" found — digits only.`
-        };
+        return { ok: false, code: 'non_digit', title: 'Alphabet in Phone', message: `${colName}: letter "${alpha[0]}" found — digits only.` };
       }
       const badSym = value.match(/[^\d\s+\-()]/);
       if (badSym) {
-        return {
-          ok: false,
-          code: 'bad_symbol',
-          title: 'Invalid Phone Symbol',
-          message: `${colName}: "${badSym[0]}" is not valid in a phone number.`
-        };
+        return { ok: false, code: 'bad_symbol', title: 'Invalid Phone Symbol', message: `${colName}: "${badSym[0]}" is not valid in a phone number.` };
       }
       const digitsOnly = value.replace(/\D/g, '');
-      const expected = rule.digits > 0 ? rule.digits : 10;
-      if (digitsOnly.length > expected) {
-        return {
-          ok: false,
-          code: 'too_long',
-          title: 'Extra Digit',
-          message: `${colName}: ${digitsOnly.length} digits entered — expected ${expected}.`
-        };
+      if (!digitsOnly.length) {
+        return { ok: false, code: 'missing_phone_digits', title: 'Phone Digits Required', message: `${colName}: enter at least one phone digit.` };
       }
-      if (digitsOnly.length < expected) {
-        return {
-          ok: false,
-          code: 'too_short',
-          title: 'Incomplete Phone',
-          message: `${colName}: ${digitsOnly.length}/${expected} digits entered.`
-        };
+      if (op === 'none') return { ok: true };
+
+      const target = Number(rule.value || rule.digits || 10);
+      if (op === 'digits_eq') {
+        if (digitsOnly.length > target) {
+          return { ok: false, code: 'too_long', title: 'Extra Digit', message: `${colName}: ${digitsOnly.length} digits entered — expected ${target}.` };
+        }
+        if (digitsOnly.length < target) {
+          return { ok: false, code: 'too_short', title: 'Incomplete Phone', message: `${colName}: ${digitsOnly.length}/${target} digits entered.` };
+        }
+      } else if (op === 'digits_gte' && digitsOnly.length < target) {
+        return { ok: false, code: 'too_short', title: 'Too Few Digits', message: `${colName}: ${digitsOnly.length} digits — minimum ${target}.` };
+      } else if (op === 'digits_lte' && digitsOnly.length > target) {
+        return { ok: false, code: 'too_long', title: 'Extra Digits', message: `${colName}: ${digitsOnly.length} digits — maximum ${target}.` };
+      } else if (op === 'between') {
+        const lo = Number(rule.value);
+        const hi = Number(rule.value2);
+        if (Number.isFinite(lo) && lo > 0 && digitsOnly.length < lo) {
+          return { ok: false, code: 'too_short', title: 'Too Few Digits', message: `${colName}: ${digitsOnly.length} digits — expected ${lo}–${hi || '∞'}.` };
+        }
+        if (Number.isFinite(hi) && hi > 0 && digitsOnly.length > hi) {
+          return { ok: false, code: 'too_long', title: 'Extra Digits', message: `${colName}: ${digitsOnly.length} digits — expected ${lo || 0}–${hi}.` };
+        }
       }
       return { ok: true };
     }
 
     if (rule.type === 'text') {
-      const digit = value.match(/\d/);
-      if (digit) {
-        return {
-          ok: false,
-          code: 'digit_in_text',
-          title: 'Number in Text Column',
-          message: `${colName}: digit "${digit[0]}" found — text/letters only.`
-        };
+      if (op !== 'regex') {
+        const digit = value.match(/\d/);
+        if (op === 'none' && digit) {
+          return { ok: false, code: 'digit_in_text', title: 'Number in Text Column', message: `${colName}: digit "${digit[0]}" found — text/letters only.` };
+        }
+      }
+      const n = Number(rule.value);
+      if (op === 'min_len' && Number.isFinite(n) && n > 0 && value.length < n) {
+        return { ok: false, code: 'too_short', title: 'Too Short', message: `${colName}: ${value.length} chars — minimum ${n}.` };
+      }
+      if (op === 'max_len' && Number.isFinite(n) && n > 0 && value.length > n) {
+        return { ok: false, code: 'too_long', title: 'Too Long', message: `${colName}: ${value.length} chars — maximum ${n}.` };
+      }
+      if (op === 'exact_len' && Number.isFinite(n) && n > 0 && value.length !== n) {
+        return { ok: false, code: value.length > n ? 'too_long' : 'too_short', title: 'Wrong Length', message: `${colName}: ${value.length} chars — expected exactly ${n}.` };
+      }
+      if (op === 'contains' && rule.value && !value.toLowerCase().includes(rule.value.toLowerCase())) {
+        return { ok: false, code: 'missing_text', title: 'Missing Keyword', message: `${colName}: must contain "${rule.value}".` };
+      }
+      if (op === 'equals' && rule.value && value.toLowerCase() !== rule.value.toLowerCase()) {
+        return { ok: false, code: 'text_not_equal', title: 'Text Must Match', message: `${colName}: must equal "${rule.value}".` };
+      }
+      if (op === 'not_equals' && rule.value && value.toLowerCase() === rule.value.toLowerCase()) {
+        return { ok: false, code: 'text_equal_disallowed', title: 'Text Not Allowed', message: `${colName}: "${rule.value}" is not allowed.` };
+      }
+      if (op === 'starts_with' && rule.value && !value.toLowerCase().startsWith(rule.value.toLowerCase())) {
+        return { ok: false, code: 'bad_prefix', title: 'Wrong Start', message: `${colName}: must start with "${rule.value}".` };
+      }
+      if (op === 'ends_with' && rule.value && !value.toLowerCase().endsWith(rule.value.toLowerCase())) {
+        return { ok: false, code: 'bad_suffix', title: 'Wrong Ending', message: `${colName}: must end with "${rule.value}".` };
+      }
+      if (op === 'regex' && rule.value) {
+        try {
+          const re = new RegExp(rule.value);
+          if (!re.test(value)) {
+            return { ok: false, code: 'regex_fail', title: 'Format Mismatch', message: `${colName}: "${value}" doesn't match pattern /${rule.value}/.` };
+          }
+        } catch (_) {
+          return { ok: false, code: 'invalid_regex', title: 'Invalid Regex Rule', message: `${colName}: pattern /${rule.value}/ is invalid.` };
+        }
       }
       return { ok: true };
     }
 
     if (rule.type === 'email') {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) {
+        return { ok: false, code: 'bad_email', title: 'Invalid Email', message: `${colName}: "${value}" doesn't look like a valid email.` };
+      }
+      if (op === 'ends_with' && rule.value) {
+        const suffix = rule.value.startsWith('@') ? rule.value.toLowerCase() : `@${rule.value.toLowerCase()}`;
+        if (!value.toLowerCase().endsWith(suffix)) {
+          return { ok: false, code: 'bad_domain', title: 'Wrong Email Domain', message: `${colName}: email must end with ${suffix}.` };
+        }
+      }
+      return { ok: true };
+    }
+
+    if (rule.type === 'date') {
+      if (!isValidDateString(value)) {
+        return { ok: false, code: 'bad_date', title: 'Invalid Date', message: `${colName}: "${value}" — use DD/MM/YYYY or YYYY-MM-DD.` };
+      }
+      return { ok: true };
+    }
+
+    if (rule.type === 'list') {
+      const items = String(rule.value || '')
+        .split(/[,;|]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (items.length && !items.some((item) => item.toLowerCase() === value.toLowerCase())) {
         return {
           ok: false,
-          code: 'bad_email',
-          title: 'Invalid Email',
-          message: `${colName}: "${value}" doesn't look like a valid email.`
+          code: 'not_in_list',
+          title: 'Invalid Option',
+          message: `${colName}: "${value}" not in [${items.slice(0, 5).join(', ')}${items.length > 5 ? ', …' : ''}].`
         };
       }
       return { ok: true };
@@ -496,12 +767,7 @@
         const key = value.toLowerCase();
         const prevCell = seenMap.get(key);
         if (prevCell && prevCell !== cell) {
-          return {
-            ok: false,
-            code: 'duplicate',
-            title: 'Duplicate Entry',
-            message: `${colName}: "${value}" already entered in ${prevCell}.`
-          };
+          return { ok: false, code: 'duplicate', title: 'Duplicate Entry', message: `${colName}: "${value}" already entered in ${prevCell}.` };
         }
       }
       return { ok: true };
@@ -569,6 +835,8 @@
       autoColorEnabled: bool(src.autoColorEnabled, DEFAULT_SETTINGS.autoColorEnabled),
       autoColorScope: validScopes.has(src.autoColorScope) ? src.autoColorScope : DEFAULT_SETTINGS.autoColorScope,
       autoColorHex: hexOr(src.autoColorHex, DEFAULT_SETTINGS.autoColorHex),
+      autoColorOpacity: clamp(src.autoColorOpacity, 0.05, 0.55, DEFAULT_SETTINGS.autoColorOpacity),
+      autoColorShortcut: sanitizeShortcut(src.autoColorShortcut, DEFAULT_AUTO_COLOR_SHORTCUT),
 
       requiredColsEnabled: bool(src.requiredColsEnabled, DEFAULT_SETTINGS.requiredColsEnabled),
       requiredColsSpec: typeof src.requiredColsSpec === 'string'
@@ -602,11 +870,15 @@
   global.FocusCellConfig = Object.freeze({
     DEFAULT_SHORTCUT,
     DEFAULT_NEXT_ROW_SHORTCUT,
+    DEFAULT_AUTO_COLOR_SHORTCUT,
     DEFAULT_SETTINGS,
     COLOR_PRESETS,
     PEEK_KEY_OPTIONS,
     AUTO_COLOR_SCOPES,
     VALIDATION_TYPES,
+    VALIDATION_OPERATORS,
+    getOperatorsForType,
+    getOperatorMeta,
     normalizeKeyLabel,
     isModifierOnlyKey,
     getShortcutParts,
@@ -620,8 +892,10 @@
     formatRequiredColumn,
     sanitizeValidationRule,
     sanitizeValidationRules,
+    describeValidationCondition,
     describeValidationRule,
     validateCellValue,
+    parseFlexibleNumber,
     sanitizeSettings,
     hexToRgba,
     getAccentBorderColor

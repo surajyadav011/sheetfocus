@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SheetFocus — Focus Cell</title>
+  <title>SurajSheet — Focus Cell</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
@@ -22,7 +22,7 @@
           </svg>
         </div>
         <div class="brand-text">
-          <div class="brand-title">SheetFocus</div>
+          <div class="brand-title">SurajSheet</div>
           <div class="brand-status" id="statusText">
             <span class="status-dot"></span>
             <span id="statusLabel">Ready · Alt+S</span>
@@ -58,7 +58,7 @@
       </section>
 
       <!-- 3-Segment Tabs -->
-      <nav class="tabs" id="tabsNav" role="tablist" aria-label="SheetFocus sections">
+      <nav class="tabs" id="tabsNav" role="tablist" aria-label="SurajSheet sections">
         <span class="tab-indicator" id="tabIndicator" aria-hidden="true"></span>
         <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-tab="focus" data-idx="0">
           Focus
@@ -77,8 +77,8 @@
           <div class="focus-cta-left">
             <span class="focus-cta-dot"></span>
             <div>
-              <div class="focus-cta-title" id="focusCtaTitle">Activate Focus Mode</div>
-              <div class="focus-cta-sub" id="focusCtaSub">Highlight row &amp; column in active sheet</div>
+              <div class="focus-cta-title" id="focusCtaTitle">Follow Active Cell</div>
+              <div class="focus-cta-sub" id="focusCtaSub">Tracks the selected cell as you click or navigate</div>
             </div>
           </div>
           <div class="keycaps" id="ctaKeycaps"></div>
@@ -142,12 +142,12 @@
 
       <!-- Tab 2: Entry Tools (Auto Color, Required Gate, Peek, Reading Ruler, Anchor, Quick Copy) -->
       <section class="tab-panel" id="panel-tools" role="tabpanel">
-        <!-- Auto Color Cell (Advanced) -->
+        <!-- Auto Color Cell / Auto Focus (Independent Follow-Click Layer) -->
         <div class="section card-box card-featured">
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-title">Auto Color Cell</div>
-              <div class="setting-desc">Always highlight complete row, column, or both</div>
+              <div class="setting-desc">Independent click-follow color, intensity &amp; scope</div>
             </div>
             <label class="switch-wrap">
               <input type="checkbox" id="toggleAutoColor" />
@@ -158,8 +158,8 @@
             <div class="sub-controls-inline">
               <span class="sub-label">Scope</span>
               <div class="seg-pills" id="autoScopePills">
-                <button type="button" data-scope="row">Complete Row</button>
-                <button type="button" data-scope="col">Complete Col</button>
+                <button type="button" data-scope="row">Row</button>
+                <button type="button" data-scope="col">Column</button>
                 <button type="button" data-scope="both">Both</button>
               </div>
             </div>
@@ -173,20 +173,25 @@
                 <button type="button" class="drift-dot auto-dot" data-color="#f43f5e" title="Coral Rose" style="--d:#f43f5e"></button>
                 <button type="button" class="drift-dot auto-dot" data-color="#06b6d4" title="Frost Cyan" style="--d:#06b6d4"></button>
               </div>
-              <label class="mini-color-pick" title="Custom Auto Color">
+              <label class="mini-color-pick" title="Custom Auto Focus Color">
                 <input type="color" id="autoColorCustomInput" value="#3b82f6" />
                 <span>+</span>
               </label>
             </div>
+            <div class="section-head auto-opacity-head"><span>Highlight Intensity</span><span class="value-pill value-pill-sm" id="autoOpacityValue">16%</span></div>
+            <input type="range" class="slider" id="autoOpacitySlider" min="5" max="50" step="1" value="16" aria-label="Auto Color highlight intensity" />
           </div>
         </div>
 
-        <!-- Smart Data Validation (Local Check) -->
+        <!-- Smart Data Validation (Professional Rule Builder) -->
         <div class="section card-box card-val">
           <div class="setting-row">
             <div class="setting-info">
-              <div class="setting-title">Smart Data Validation</div>
-              <div class="setting-desc">Soft pop-up warning for wrong digits, text or duplicates</div>
+              <div class="setting-title">
+                Smart Data Validation
+                <span class="mini-tag mini-tag-count" id="valRuleCountBadge">0</span>
+              </div>
+              <div class="setting-desc">Conditions, comparisons, formats &amp; duplicate alerts</div>
             </div>
             <label class="switch-wrap">
               <input type="checkbox" id="toggleValidation" />
@@ -194,27 +199,71 @@
             </label>
           </div>
 
-          <div class="sub-sliders" id="validationControls">
-            <div class="val-builder">
-              <input type="text" id="valColInput" class="text-input val-col-input" placeholder="A" maxlength="3" aria-label="Column letter" />
-              <select id="valTypeSelect" class="text-input val-type-select" aria-label="Validation rule type">
-                <option value="number">Number</option>
-                <option value="phone" selected>Phone</option>
-                <option value="text">Text Only</option>
-                <option value="email">Email</option>
-                <option value="notEmpty">No Blank</option>
-                <option value="unique">No Duplicate</option>
-              </select>
-              <input type="number" id="valDigitsInput" class="text-input val-digits-input" min="1" max="30" placeholder="Digits" value="10" aria-label="Exact digits" />
+          <div class="sub-sliders val-panel" id="validationControls">
+            <!-- Row 1: Column, Type, Optional Title -->
+            <div class="val-grid-3">
+              <label class="val-field">
+                <span class="val-field-lbl">Col</span>
+                <input type="text" id="valColInput" class="text-input val-col-input" placeholder="B" maxlength="3" aria-label="Column letter" />
+              </label>
+              <label class="val-field">
+                <span class="val-field-lbl">Type</span>
+                <select id="valTypeSelect" class="text-input val-select" aria-label="Validation rule type">
+                  <option value="number">Number</option>
+                  <option value="phone" selected>Phone</option>
+                  <option value="text">Text Only</option>
+                  <option value="email">Email</option>
+                  <option value="date">Date</option>
+                  <option value="list">Allowed List</option>
+                  <option value="notEmpty">No Blank</option>
+                  <option value="unique">No Duplicate</option>
+                </select>
+              </label>
+              <label class="val-field">
+                <span class="val-field-lbl">Title</span>
+                <input type="text" id="valLabelInput" class="text-input" placeholder="Mobile" maxlength="24" aria-label="Optional column title" />
+              </label>
             </div>
-            <div class="val-builder-row2">
-              <input type="text" id="valLabelInput" class="text-input" placeholder="Optional title (e.g. Mobile, Amount)" maxlength="24" />
-              <button type="button" class="mini-action-btn val-add-btn" id="valAddRuleBtn">+ Add</button>
+
+            <!-- Row 2: Condition Operator -->
+            <label class="val-field">
+              <span class="val-field-lbl">Condition</span>
+              <select id="valOperatorSelect" class="text-input val-select" aria-label="Validation condition"></select>
+            </label>
+
+            <!-- Row 3: Dynamic Value / Range Input -->
+            <div class="val-value-row is-hidden" id="valValueRow">
+              <label class="val-field" id="valPrimaryField">
+                <span class="val-field-lbl" id="valValueLabel">Value</span>
+                <input type="text" id="valValueInput" class="text-input" placeholder="10" maxlength="160" aria-label="Condition value" />
+              </label>
+              <label class="val-field is-hidden" id="valSecondaryField">
+                <span class="val-field-lbl">Max</span>
+                <input type="text" id="valValue2Input" class="text-input" placeholder="Max" maxlength="40" aria-label="Condition max value" />
+              </label>
             </div>
+
+            <!-- Row 4: Allow Blank + Submit / Cancel -->
+            <div class="val-form-actions">
+              <label class="val-check" id="valAllowBlankWrap">
+                <input type="checkbox" id="valAllowBlankCheck" checked />
+                <span>Allow blank</span>
+              </label>
+              <div class="val-btn-group">
+                <button type="button" class="link-btn is-hidden" id="valCancelEditBtn">Cancel</button>
+                <button type="button" class="mini-action-btn val-add-btn" id="valAddRuleBtn">+ Add Rule</button>
+              </div>
+            </div>
+
+            <!-- Feedback line -->
+            <div class="val-feedback" id="valFeedback">Local warnings only — sheet data stays untouched.</div>
+
+            <!-- Saved Rules List / Empty State with Presets -->
             <div class="val-rules-list" id="valRulesList"></div>
-            <div class="req-actions">
-              <span class="val-feedback" id="valFeedback">Zero impact on sheet data — local warnings only.</span>
-              <button type="button" class="link-btn" id="valClearDupesBtn">Clear Dupes</button>
+
+            <div class="val-footer-bar">
+              <span class="val-footer-note" title="Existing sheet cells are checked as you visit them; this cache is session-only.">Checks typing, commit &amp; paste · session duplicate cache</span>
+              <button type="button" class="link-btn" id="valClearDupesBtn">Clear Session</button>
             </div>
           </div>
         </div>
@@ -361,6 +410,17 @@
       <!-- Tab 3: Shortcut & Settings -->
       <section class="tab-panel" id="panel-settings" role="tabpanel">
         <div class="section card-box">
+          <div class="section-head"><span>Auto Color Shortcut</span><button type="button" class="link-btn" id="resetAutoColorShortcutBtn">Reset Alt+Shift+A</button></div>
+          <div class="recorder-row">
+            <button type="button" class="recorder-box" id="autoColorShortcutRecorderBtn" aria-live="polite">
+              <span class="recorder-keys" id="autoColorShortcutRecorderKeys"></span>
+              <span class="recorder-state" id="autoColorShortcutRecorderState">Click to change</span>
+            </button>
+          </div>
+          <div class="recorder-feedback" id="autoColorShortcutRecorderFeedback">Toggle click-follow highlight independently from Focus Cell.</div>
+        </div>
+
+        <div class="section card-box">
           <div class="section-head">
             <span>Focus Toggle Shortcut</span>
             <button type="button" class="link-btn" id="resetShortcutBtn">Reset Alt+S</button>
@@ -483,7 +543,7 @@
         </svg>
         Zero impact on sheet data &amp; colors
       </span>
-      <span class="version">v1.3.2</span>
+      <span class="version">v1.5.0</span>
     </footer>
   </div>
 

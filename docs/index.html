@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#101713" />
+  <meta name="description" content="SurajSheet keeps your active Google Sheets cell in view with independent Focus and Auto Color controls. Your spreadsheet data stays yours." />
+  <title>SurajSheet — Keep your place in the grid</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="wordmark" href="#top" aria-label="SurajSheet home"><span class="mark" aria-hidden="true"><i></i></span>SurajSheet</a>
+    <nav aria-label="Main navigation">
+      <a href="#features">Features</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#install">Install</a>
+    </nav>
+    <a class="nav-cta" href="https://github.com/surajyadav011/sheetfocus">View source <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main id="top">
+    <section class="hero page-wrap">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="live-dot"></span> A calmer way to work in Google Sheets</p>
+        <h1>Keep your place<br />in the <em>grid.</em></h1>
+        <p class="hero-lede">SurajSheet follows the cell you’re working in, so your eyes can stay with the data—not hunt for the selection.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#install">Get started <span aria-hidden="true">↓</span></a>
+          <a class="button button-quiet" href="https://github.com/surajyadav011/sheetfocus">Explore the repository <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="hero-facts"><span>Chrome extension</span><span>Alt + S to focus</span><span>Local-only checks</span></div>
+      </div>
+
+      <div class="demo" aria-label="Interactive SurajSheet preview">
+        <div class="demo-topline"><span><b class="mini-mark">S</b> SurajSheet</span><span class="demo-ready"><i></i><span id="demo-status">Ready</span></span></div>
+        <div class="demo-controls" aria-label="Preview controls">
+          <button type="button" id="focus-toggle" aria-pressed="false"><i class="control-dot focus-dot"></i>Focus <kbd>Alt S</kbd></button>
+          <button type="button" id="auto-toggle" aria-pressed="false"><i class="control-dot auto-dot"></i>Auto Color</button>
+        </div>
+        <div class="sheet-frame">
+          <div class="sheet-name"><span>Q4 pipeline</span><span>▾</span></div>
+          <div class="formula"><b id="active-address">C3</b><span>fx</span><span id="active-value">$ 18,420</span></div>
+          <div class="sheet-grid" role="grid" aria-label="Interactive sample spreadsheet">
+            <div class="corner"></div><div class="col-head">A</div><div class="col-head">B</div><div class="col-head">C</div><div class="col-head">D</div>
+            <div class="row-head">1</div><div class="cell head-cell">Account</div><div class="cell head-cell">Stage</div><div class="cell head-cell">Amount</div><div class="cell head-cell">Owner</div>
+            <div class="row-head">2</div><button class="cell" data-cell="A2">Northstar</button><button class="cell" data-cell="B2">Review</button><button class="cell" data-cell="C2">$ 9,800</button><button class="cell" data-cell="D2">Mia</button>
+            <div class="row-head">3</div><button class="cell" data-cell="A3">Aperture</button><button class="cell" data-cell="B3">Proposal</button><button class="cell" data-cell="C3">$ 18,420</button><button class="cell" data-cell="D3">Sam</button>
+            <div class="row-head">4</div><button class="cell" data-cell="A4">Meridian</button><button class="cell" data-cell="B4">Qualified</button><button class="cell" data-cell="C4">$ 6,250</button><button class="cell" data-cell="D4">Noah</button>
+            <div class="row-head">5</div><button class="cell" data-cell="A5">Fieldwork</button><button class="cell" data-cell="B5">Review</button><button class="cell" data-cell="C5">$ 12,100</button><button class="cell" data-cell="D5">Iris</button>
+          </div>
+        </div>
+        <p class="demo-hint">Try it: turn on either mode, then select another cell.</p>
+        <span class="demo-index" aria-hidden="true">01 / 02</span>
+      </div>
+    </section>
+
+    <section class="ticker" aria-label="SurajSheet principles"><span>SELECTION-AWARE</span><i></i><span>NO SHEET FORMATTING WRITES</span><i></i><span>YOUR SHORTCUTS, YOUR FLOW</span><i></i><span>SELECTION-AWARE</span></section>
+
+    <section class="features page-wrap" id="features">
+      <div class="section-intro"><p class="eyebrow">01 — Built for the next cell</p><h2>Two highlights.<br /><em>Two independent controls.</em></h2><p>Focus and Auto Color do different jobs. Keep either one on, turn both on, or switch each off from the floating pill.</p></div>
+      <div class="feature-list">
+        <article class="feature-row"><span class="feature-no">A</span><div><h3>Focus follows your selection</h3><p>Press <kbd>Alt + S</kbd> to follow the active cell. Click or navigate elsewhere and the highlight moves with you. Choose Crosshair, Row, Column, or Spotlight.</p></div><span class="feature-glyph glyph-focus" aria-hidden="true">＋</span></article>
+        <article class="feature-row"><span class="feature-no">B</span><div><h3>Auto Color follows its own rules</h3><p>Give click-follow highlighting its own color, intensity, and Row / Column / Both scope. Toggle it separately with <kbd>Alt + Shift + A</kbd>.</p></div><span class="feature-glyph glyph-auto" aria-hidden="true">◈</span></article>
+        <article class="feature-row"><span class="feature-no">C</span><div><h3>Entry tools stay out of the way</h3><p>Optional column requirements and local validation help catch missing or malformed entries. They warn without replacing values or formatting.</p></div><span class="feature-glyph glyph-entry" aria-hidden="true">↳</span></article>
+      </div>
+    </section>
+
+    <section class="privacy" id="privacy">
+      <div class="privacy-inner page-wrap"><div class="privacy-mark" aria-hidden="true">✓</div><div><p class="eyebrow">02 — Data stays in your sheet</p><h2>Highlight the work.<br /><em>Leave the data alone.</em></h2><p>SurajSheet draws its highlights in an isolated overlay and saves preferences in extension storage. Validation checks the active entry and pasted text locally; it never edits cells, formulas, or sheet formatting.</p></div><div class="privacy-stamp"><span>NO SHEETS WRITE API</span><b>READ<br />LOCAL<br />DRAW</b></div></div>
+    </section>
+
+    <section class="install page-wrap" id="install">
+      <div class="section-intro"><p class="eyebrow">03 — Install locally</p><h2>Three steps.<br /><em>Back to the grid.</em></h2><p>SurajSheet is currently distributed from its source repository as an unpacked Chrome extension.</p></div>
+      <ol class="steps">
+        <li><span>01</span><div><h3>Get the repository</h3><p>Download or clone the SurajSheet source.</p><a href="https://github.com/surajyadav011/sheetfocus">Open GitHub repository ↗</a></div></li>
+        <li><span>02</span><div><h3>Build the extension</h3><p>From the project folder, run <code>npm run build</code>. It creates the unpacked extension in <code>dist/</code>.</p></div></li>
+        <li><span>03</span><div><h3>Load it in Chrome</h3><p>Open <code>chrome://extensions</code>, enable Developer mode, choose “Load unpacked”, and select <code>dist/</code>.</p></div></li>
+      </ol>
+      <div class="install-note"><span class="note-icon">i</span><p>After an update, reload SurajSheet from <code>chrome://extensions</code>. Refresh any Google Sheets tabs that were already open.</p></div>
+    </section>
+  </main>
+
+  <footer class="footer"><a class="wordmark" href="#top"><span class="mark" aria-hidden="true"><i></i></span>SurajSheet</a><span>Made for the moments between cells.</span><a href="https://github.com/surajyadav011/sheetfocus">Source on GitHub ↗</a></footer>
+  <script src="site.js"></script>
+</body>
+</html>
