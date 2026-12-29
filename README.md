@@ -2,6 +2,8 @@
 
 **Website:** [surajyadav011.github.io/sheetfocus](https://surajyadav011.github.io/sheetfocus/)
 
+**Latest extension build:** [SurajSheet v1.5.0](https://github.com/surajyadav011/sheetfocus/releases/latest)
+
 A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's **Focus Cell** and smart data-entry guides to Google Sheets **without modifying your data, formulas, cell colors, or edit history**.
 
 ## Features (v1.5.0)
@@ -55,11 +57,15 @@ Individual commands:
 - `npm run build` — generates a clean `dist/` folder and validates `manifest.json` + JS syntax
 
 ## Install in Chrome
-1. Run `npm run build` (already built if `dist/` exists).
+1. Download the latest ZIP from [GitHub Releases](https://github.com/surajyadav011/sheetfocus/releases/latest) and extract it. Or build from source with `npm run build`.
 2. Open `chrome://extensions/`
 3. Enable **Developer mode** (top-right).
-4. Click **Load unpacked** and select the **`dist/`** folder inside this repository.
+4. Click **Load unpacked** and select the extracted folder (or the repository's **`dist/`** folder).
 5. Open any Google Sheet (or press `F5` on an already-open tab).
+
+## License
+
+SurajSheet is released under the [MIT License](./LICENSE).
 
 ## Shortcuts Summary
 | Action | Default | Customizable |
