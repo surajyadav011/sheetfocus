@@ -347,7 +347,8 @@ assert.match(contentJs, /pill\.append\(grip, blankFillChip, focusBtn/, 'The auto
 assert.match(contentJs, /blankFillChip\.addEventListener\('click'/, 'Clicking the pill value must trigger autofill');
 assert.match(contentJs, /requestBlankFill\(value, \(result\) =>/, 'The pill must use the same guarded sidebar bridge as the extension popup');
 assert.match(contentJs, /getExactVisibleItem\('SurajSheet'/, 'The fill action should find the companion menu when the sidebar is closed');
-assert.match(contentJs, /getExactVisibleItem\('Blank-only Autofill'/, 'The fill action should open the Apps Script sidebar on demand');
+assert.match(contentJs, /waitForExactVisibleItem\(\s*'Blank-only Autofill'/, 'The fill action should wait for and open the Apps Script sidebar on demand');
+assert.match(contentJs, /waitForExactVisibleItem\(/, 'The asynchronous Google Sheets menu must be allowed time to render before the action is treated as missing');
 const appsScript = fs.readFileSync(path.resolve(__dirname, '../apps-script/Code.gs'), 'utf8');
 assert.match(appsScript, /return value === '' && !formula && !isMerged;/, 'Autofill must only write cells that are truly blank, without formulas, and unmerged');
 

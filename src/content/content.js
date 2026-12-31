@@ -3181,8 +3181,19 @@
         const text = (element.innerText || element.textContent || '').replace(/\s+/g, ' ').trim();
         const ariaLabel = (element.getAttribute('aria-label') || '').trim();
         const style = getComputedStyle(element);
-        return (text === label || ariaLabel === label) && style.display !== 'none' && style.visibility !== 'hidden';
+        const rect = element.getBoundingClientRect();
+        return (text === label || ariaLabel === label) && style.display !== 'none' &&
+          style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
       });
+      const waitForExactVisibleItem = async (label, selector, timeoutMs = 3000) => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          const item = getExactVisibleItem(label, selector);
+          if (item) return item;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        return null;
+      };
       const waitForSidebar = async (timeoutMs = 12000) => {
         const deadline = Date.now() + timeoutMs;
         while (Date.now() < deadline) {
@@ -3201,12 +3212,11 @@
       const sheetMenu = getExactVisibleItem('SurajSheet', '[role="menuitem"], [role="button"], button');
       if (!sheetMenu) return null;
       sheetMenu.click();
-      await new Promise((resolve) => setTimeout(resolve, 120));
-      const openItem = getExactVisibleItem('Blank-only Autofill', '[role="menuitem"], [role="button"], button');
-      if (!openItem) {
-        sheetMenu.click();
-        return null;
-      }
+      const openItem = await waitForExactVisibleItem(
+        'Blank-only Autofill',
+        '[role="menuitem"], [role="button"], button'
+      );
+      if (!openItem) return null;
       openItem.click();
       return waitForSidebar();
     };
