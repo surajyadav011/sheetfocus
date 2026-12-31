@@ -3336,6 +3336,23 @@
       });
       return false;
     }
+    if (message.type === 'SHEETFOCUS_JUMP_TO_COLUMN') {
+      const entry = Config.parseQuickJumpColumn(String(message.column || ''));
+      const active = Config.parseCellAddress(readActiveCellLabel() || lastActiveCellLabel);
+      if (!entry) {
+        sendResponse({ ok: false, error: 'That column is not valid.' });
+        return false;
+      }
+      if (!active) {
+        showToast('Select a cell first, then choose a quick-jump column', 'warn', 1500);
+        sendResponse({ ok: false, error: 'Select a cell first.' });
+        return false;
+      }
+      const target = `${entry.col}${active.row}`;
+      jumpToCellAddress(target);
+      sendResponse({ ok: true, cell: target });
+      return false;
+    }
     if (message.type === 'SHEETFOCUS_TOGGLE_FOCUS') {
       toggleFocusMode('popup');
       sendResponse({ ok: true, focusActive: settings.focusActive });

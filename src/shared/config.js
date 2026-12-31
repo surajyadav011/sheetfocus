@@ -138,6 +138,8 @@
 
     // Quick Copy Coordinate (click cell badge or Alt+C)
     quickCopyEnabled: true,
+    // Saved quick-jump targets; capped to keep Chrome sync storage within quota.
+    quickJumpColumns: [],
 
     // Data-Entry Column Anchor & Auto Color-Shift
     anchorEnabled: true,
@@ -377,6 +379,35 @@
   function formatRequiredColumn(entry) {
     if (!entry) return '';
     return entry.label ? `${entry.col} (${entry.label})` : entry.col;
+  }
+
+  function parseQuickJumpColumn(value) {
+    if (typeof value !== 'string') return null;
+    const entries = parseRequiredColumns(value.trim());
+    if (entries.length !== 1) return null;
+    const entry = entries[0];
+    let number = 0;
+    for (const char of entry.col) number = number * 26 + char.charCodeAt(0) - 64;
+    return number >= 1 && number <= 16384 ? entry : null;
+  }
+
+  function sanitizeQuickJumpColumns(value) {
+    if (!Array.isArray(value)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const item of value) {
+      const source = typeof item === 'string'
+        ? item
+        : item && typeof item === 'object'
+          ? `${item.col || ''}${item.label ? `:${item.label}` : ''}`
+          : '';
+      const entry = parseQuickJumpColumn(source);
+      if (!entry || seen.has(entry.col)) continue;
+      seen.add(entry.col);
+      out.push({ col: entry.col, label: entry.label.slice(0, 24) });
+      if (out.length >= 150) break;
+    }
+    return out;
   }
 
   function getOperatorsForType(type) {
@@ -826,6 +857,7 @@
       rulerOpacity: clamp(src.rulerOpacity, 0.06, 0.45, DEFAULT_SETTINGS.rulerOpacity),
 
       quickCopyEnabled: bool(src.quickCopyEnabled, DEFAULT_SETTINGS.quickCopyEnabled),
+      quickJumpColumns: sanitizeQuickJumpColumns(src.quickJumpColumns),
 
       anchorEnabled: bool(src.anchorEnabled, DEFAULT_SETTINGS.anchorEnabled),
       anchorAutoTrack: bool(src.anchorAutoTrack, DEFAULT_SETTINGS.anchorAutoTrack),
@@ -910,6 +942,8 @@
     parseCellAddress,
     parseRequiredColumns,
     formatRequiredColumn,
+    parseQuickJumpColumn,
+    sanitizeQuickJumpColumns,
     sanitizeValidationRule,
     sanitizeValidationRules,
     describeValidationCondition,

@@ -103,6 +103,24 @@
   const clearAnchorBtn = document.getElementById('clearAnchorBtn');
 
   const toggleQuickCopy = document.getElementById('toggleQuickCopy');
+  const quickJumpUis = [
+    {
+      toggle: document.getElementById('quickJumpAddToggle'),
+      editor: document.getElementById('quickJumpEditor'),
+      input: document.getElementById('quickJumpInput'),
+      add: document.getElementById('quickJumpAddBtn'),
+      list: document.getElementById('quickJumpList'),
+      feedback: document.getElementById('quickJumpFeedback')
+    },
+    {
+      toggle: document.getElementById('settingsQuickJumpAddToggle'),
+      editor: document.getElementById('settingsQuickJumpEditor'),
+      input: document.getElementById('settingsQuickJumpInput'),
+      add: document.getElementById('settingsQuickJumpAddBtn'),
+      list: document.getElementById('settingsQuickJumpList'),
+      feedback: document.getElementById('settingsQuickJumpFeedback')
+    }
+  ];
 
   // Settings controls
   const shortcutRecorderBtn = document.getElementById('shortcutRecorderBtn');
@@ -543,6 +561,74 @@
     }
   }
 
+  function renderQuickJumpColumns() {
+    const entries = settings.quickJumpColumns || [];
+    for (const ui of quickJumpUis) {
+      ui.list.replaceChildren();
+      if (!entries.length) {
+        const empty = document.createElement('span');
+        empty.className = 'quick-jump-empty';
+        empty.textContent = 'No saved columns yet. Click + and add one, e.g. C.';
+        ui.list.appendChild(empty);
+        continue;
+      }
+      for (const entry of entries) {
+        const chip = document.createElement('span');
+        chip.className = 'quick-jump-chip';
+
+        const jump = document.createElement('button');
+        jump.type = 'button';
+        jump.className = 'quick-jump-chip-go';
+        jump.textContent = entry.label ? `${entry.col} · ${entry.label}` : entry.col;
+        jump.title = `Jump to column ${entry.col} on the active row`;
+        jump.setAttribute('aria-label', `Jump to column ${entry.col} on the active row`);
+        jump.addEventListener('click', () => sendToActiveSheet('SHEETFOCUS_JUMP_TO_COLUMN', { column: entry.col }));
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'quick-jump-chip-remove';
+        remove.textContent = '×';
+        remove.title = `Remove ${entry.col}`;
+        remove.setAttribute('aria-label', `Remove quick-jump column ${entry.col}`);
+        remove.addEventListener('click', () => {
+          savePatch({ quickJumpColumns: entries.filter((item) => item.col !== entry.col) });
+        });
+
+        chip.append(jump, remove);
+        ui.list.appendChild(chip);
+      }
+    }
+  }
+
+  function addQuickJumpColumn(ui) {
+    const entry = Config.parseQuickJumpColumn(ui.input.value);
+    if (!entry) {
+      ui.feedback.className = 'quick-jump-feedback is-error';
+      ui.feedback.textContent = 'Enter one valid column, like C or C:Phone (A–XFD).';
+      ui.input.focus();
+      return;
+    }
+    const existing = settings.quickJumpColumns || [];
+    if (existing.some((item) => item.col === entry.col)) {
+      ui.feedback.className = 'quick-jump-feedback is-error';
+      ui.feedback.textContent = `${entry.col} is already saved.`;
+      ui.input.focus();
+      return;
+    }
+    if (existing.length >= 150) {
+      ui.feedback.className = 'quick-jump-feedback is-error';
+      ui.feedback.textContent = 'You reached the 150 saved-column limit.';
+      return;
+    }
+
+    savePatch({ quickJumpColumns: [...existing, entry] });
+    ui.input.value = '';
+    ui.editor.hidden = true;
+    ui.toggle.setAttribute('aria-expanded', 'false');
+    ui.feedback.className = 'quick-jump-feedback';
+    ui.feedback.textContent = `Added ${entry.col}. Click its chip to jump on the active row.`;
+  }
+
   function renderUI() {
     if (settings.focusActive && focusPreviewRow === null) {
       focusPreviewRow = previewRow;
@@ -671,6 +757,7 @@
     driftBtns.forEach((b) => b.classList.toggle('is-selected', b.dataset.color.toLowerCase() === lowerDrift));
 
     toggleQuickCopy.checked = settings.quickCopyEnabled;
+    renderQuickJumpColumns();
 
     // Settings tab
     if (recordingTarget !== 'focus') {
@@ -964,6 +1051,20 @@
   document.getElementById('blankFillSetupBtn').addEventListener('click', () => {
     chrome.tabs.create({ url: 'https://github.com/surajyadav011/sheetfocus/blob/main/apps-script/README.md' });
   });
+  for (const ui of quickJumpUis) {
+    ui.toggle.addEventListener('click', () => {
+      ui.editor.hidden = !ui.editor.hidden;
+      ui.toggle.setAttribute('aria-expanded', String(!ui.editor.hidden));
+      if (!ui.editor.hidden) ui.input.focus();
+    });
+    ui.add.addEventListener('click', () => addQuickJumpColumn(ui));
+    ui.input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        addQuickJumpColumn(ui);
+      }
+    });
+  }
 
   // Settings
   toggleBorder.addEventListener('change', () => savePatch({ showActiveBorder: toggleBorder.checked }));

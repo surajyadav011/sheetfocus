@@ -1314,6 +1314,120 @@ input:checked + .switch-sm::after {
   background: rgba(51, 65, 85, 0.9);
 }
 
+.quick-jump-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quick-jump-add-toggle {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--accent-edge);
+  border-radius: 8px;
+  color: #d1fae5;
+  background: rgba(16, 185, 129, 0.12);
+  font-family: inherit;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.quick-jump-add-toggle:hover {
+  border-color: var(--accent);
+  background: rgba(16, 185, 129, 0.2);
+}
+
+.quick-jump-editor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quick-jump-editor[hidden] {
+  display: none;
+}
+
+.quick-jump-editor .text-input {
+  min-width: 0;
+  flex: 1;
+}
+
+.quick-jump-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.quick-jump-chip {
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 7px;
+  background: rgba(16, 185, 129, 0.11);
+}
+
+.quick-jump-chip-go,
+.quick-jump-chip-remove {
+  appearance: none;
+  border: 0;
+  color: #d1fae5;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.quick-jump-chip-go {
+  max-width: 180px;
+  padding: 4px 8px;
+  overflow: hidden;
+  font-size: 10px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quick-jump-chip-go:hover {
+  background: rgba(16, 185, 129, 0.2);
+}
+
+.quick-jump-chip-remove {
+  padding: 0 6px;
+  border-left: 1px solid rgba(16, 185, 129, 0.25);
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.quick-jump-chip-remove:hover {
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.14);
+}
+
+.quick-jump-feedback {
+  min-height: 0;
+  color: var(--text-dim);
+  font-size: 9.5px;
+}
+
+.quick-jump-feedback:not(:empty) {
+  min-height: 12px;
+}
+
+.quick-jump-feedback.is-error {
+  color: #fb7185;
+}
+
+.quick-jump-empty {
+  color: var(--text-dim);
+  font-size: 9.5px;
+}
+
 #panel-tools {
   max-height: 332px;
   overflow-y: auto;

@@ -392,6 +392,23 @@
           </div>
         </div>
 
+        <!-- Quick Jump Columns -->
+        <div class="section card-box quick-jump-section">
+          <div class="quick-jump-header">
+            <div class="setting-info">
+              <div class="setting-title">Quick Column Jump</div>
+              <div class="setting-desc">Add a column once, then click its chip to jump to that column on the current row.</div>
+            </div>
+            <button type="button" class="quick-jump-add-toggle" id="quickJumpAddToggle" aria-label="Add a quick-jump column" aria-expanded="false">+</button>
+          </div>
+          <div class="quick-jump-editor" id="quickJumpEditor" hidden>
+            <input type="text" class="text-input" id="quickJumpInput" maxlength="40" placeholder="Column e.g. C or C:Phone" aria-label="Column letter and optional name" />
+            <button type="button" class="mini-action-btn" id="quickJumpAddBtn">Add</button>
+          </div>
+          <div class="quick-jump-list" id="quickJumpList" aria-label="Saved quick-jump columns"></div>
+          <div class="quick-jump-feedback" id="quickJumpFeedback" role="status" aria-live="polite"></div>
+        </div>
+
         <!-- Quick Copy Coordinate -->
         <div class="section card-box">
           <div class="setting-row">
@@ -421,6 +438,22 @@
 
       <!-- Tab 3: Shortcut & Settings -->
       <section class="tab-panel" id="panel-settings" role="tabpanel">
+        <div class="section card-box quick-jump-section">
+          <div class="quick-jump-header">
+            <div class="setting-info">
+              <div class="setting-title">Quick Column Jump</div>
+              <div class="setting-desc">Manage saved columns here or in Entry Tools. Clicking a chip jumps to that column on the active row.</div>
+            </div>
+            <button type="button" class="quick-jump-add-toggle" id="settingsQuickJumpAddToggle" aria-label="Add a quick-jump column" aria-expanded="false">+</button>
+          </div>
+          <div class="quick-jump-editor" id="settingsQuickJumpEditor" hidden>
+            <input type="text" class="text-input" id="settingsQuickJumpInput" maxlength="40" placeholder="Column e.g. C or C:Phone" aria-label="Column letter and optional name" />
+            <button type="button" class="mini-action-btn" id="settingsQuickJumpAddBtn">Add</button>
+          </div>
+          <div class="quick-jump-list" id="settingsQuickJumpList" aria-label="Saved quick-jump columns"></div>
+          <div class="quick-jump-feedback" id="settingsQuickJumpFeedback" role="status" aria-live="polite"></div>
+        </div>
+
         <div class="section card-box">
           <div class="section-head"><span>Auto Color Shortcut</span><button type="button" class="link-btn" id="resetAutoColorShortcutBtn">Reset Alt+Shift+A</button></div>
           <div class="recorder-row">
@@ -555,7 +588,7 @@
         </svg>
         Zero impact on sheet data &amp; colors
       </span>
-      <span class="version">v1.5.11</span>
+      <span class="version">v1.5.12</span>
     </footer>
   </div>
 
