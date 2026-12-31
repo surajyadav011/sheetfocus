@@ -827,6 +827,7 @@
     .sf-pill.is-compact .sf-focus-btn,
     .sf-pill.is-compact .sf-auto-btn,
     .sf-pill.is-compact .sf-tools-group,
+    .sf-pill.is-compact .sf-fill-chip,
     .sf-pill.is-compact .sf-divider,
     .sf-pill.is-compact .sf-switch,
     .sf-pill.is-compact .sf-collapse-btn {
@@ -1125,7 +1126,7 @@
   bubbleDot.className = 'sf-dot';
   bubbleBtn.appendChild(bubbleDot);
 
-  pill.append(grip, focusBtn, autoBtn, toolsGroup, divider, masterSwitch, collapseBtn, bubbleBtn);
+  pill.append(grip, blankFillChip, focusBtn, autoBtn, toolsGroup, divider, masterSwitch, collapseBtn, bubbleBtn);
 
   // Toast HUD
   const toast = document.createElement('div');
@@ -1507,6 +1508,7 @@
       pill.classList.remove('is-ready', 'is-active');
       focusBtn.disabled = true;
       autoBtn.disabled = true;
+      blankFillChip.style.display = 'none';
       focusCellBadge.style.display = 'none';
       metaBadge.style.display = 'none';
       labelEl.textContent = 'Focus OFF';
@@ -3145,31 +3147,78 @@
       onResult({ ok: false, error: 'Enter a plain value (not a formula) first.' });
       return;
     }
+    const postFillRequest = (sidebarFrame) => {
+      if (!sidebarFrame || !sidebarFrame.contentWindow) {
+        onResult({ ok: false, error: 'SurajSheet could not open its autofill panel. Reload the Sheet once and make sure the Apps Script setup is installed.' });
+        return;
+      }
+      const requestId = `blank-fill-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const timeoutId = setTimeout(() => {
+        const pending = pendingBlankFillRequests.get(requestId);
+        if (!pending) return;
+        pendingBlankFillRequests.delete(requestId);
+        pending.onResult({ ok: false, error: 'The Sheet autofill panel did not respond. Reopen the Sheet and try again.' });
+      }, 120000);
+      pendingBlankFillRequests.set(requestId, { onResult, timeoutId });
+      try {
+        sidebarFrame.contentWindow.postMessage({
+          channel: 'SURAJSHEET_BLANK_FILL',
+          type: 'FILL',
+          requestId,
+          value
+        }, '*');
+      } catch (_) {
+        clearTimeout(timeoutId);
+        pendingBlankFillRequests.delete(requestId);
+        onResult({ ok: false, error: 'Could not reach the Sheet autofill panel. Reload the Sheet and try again.' });
+      }
+    };
+
+    const openSidebarFromSheetMenu = async () => {
+      const getSidebar = () => Array.from(document.querySelectorAll('iframe')).find(isSurajSheetSidebarFrame);
+      const getExactVisibleItem = (label, selector) => Array.from(document.querySelectorAll(selector)).find((element) => {
+        if (!(element instanceof HTMLElement)) return false;
+        const text = (element.innerText || element.textContent || '').replace(/\s+/g, ' ').trim();
+        const ariaLabel = (element.getAttribute('aria-label') || '').trim();
+        const style = getComputedStyle(element);
+        return (text === label || ariaLabel === label) && style.display !== 'none' && style.visibility !== 'hidden';
+      });
+      const waitForSidebar = async (timeoutMs = 12000) => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          const frame = getSidebar();
+          if (frame?.contentWindow) return frame;
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        return null;
+      };
+
+      const existing = getSidebar();
+      if (existing?.contentWindow) return existing;
+
+      // Apps Script custom menus exist only after the companion was installed
+      // and the Sheet was reloaded. Open that menu item automatically when possible.
+      const sheetMenu = getExactVisibleItem('SurajSheet', '[role="menuitem"], [role="button"], button');
+      if (!sheetMenu) return null;
+      sheetMenu.click();
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      const openItem = getExactVisibleItem('Blank-only Autofill', '[role="menuitem"], [role="button"], button');
+      if (!openItem) {
+        sheetMenu.click();
+        return null;
+      }
+      openItem.click();
+      return waitForSidebar();
+    };
+
     const sidebarFrame = Array.from(document.querySelectorAll('iframe')).find(isSurajSheetSidebarFrame);
-    if (!sidebarFrame || !sidebarFrame.contentWindow) {
-      onResult({ ok: false, error: 'Open SurajSheet → Blank-only Autofill from the Sheet menu once, then keep its sidebar open.' });
+    if (sidebarFrame?.contentWindow) {
+      postFillRequest(sidebarFrame);
       return;
     }
-    const requestId = `blank-fill-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const timeoutId = setTimeout(() => {
-      const pending = pendingBlankFillRequests.get(requestId);
-      if (!pending) return;
-      pendingBlankFillRequests.delete(requestId);
-      pending.onResult({ ok: false, error: 'The Sheet sidebar did not respond. Reopen SurajSheet → Blank-only Autofill and try again.' });
-    }, 120000);
-    pendingBlankFillRequests.set(requestId, { onResult, timeoutId });
-    try {
-      sidebarFrame.contentWindow.postMessage({
-        channel: 'SURAJSHEET_BLANK_FILL',
-        type: 'FILL',
-        requestId,
-        value
-      }, '*');
-    } catch (_) {
-      clearTimeout(timeoutId);
-      pendingBlankFillRequests.delete(requestId);
-      onResult({ ok: false, error: 'Could not reach the Sheet sidebar. Reopen it and try again.' });
-    }
+    openSidebarFromSheetMenu().then(postFillRequest).catch(() => {
+      onResult({ ok: false, error: 'SurajSheet could not open the autofill panel. Reload the Sheet and check the Apps Script setup.' });
+    });
   }
 
   // Pill controls

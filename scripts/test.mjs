@@ -343,8 +343,11 @@ assert.match(popupJs, /type: 'SHEETFOCUS_BLANK_FILL'/);
 const contentJs = fs.readFileSync(path.resolve(__dirname, '../src/content/content.js'), 'utf8');
 assert.match(contentJs, /className = 'sf-fill-chip'/, 'The on-sheet pill must expose a blank-only autofill value chip');
 assert.match(contentJs, /blankFillChip\.textContent = fillValue \? `Fill \$\{fillValue\.slice\(0, 16\)\}`/, 'The pill must display the configured fill value');
+assert.match(contentJs, /pill\.append\(grip, blankFillChip, focusBtn/, 'The autofill chip must appear on the left side of the pill');
 assert.match(contentJs, /blankFillChip\.addEventListener\('click'/, 'Clicking the pill value must trigger autofill');
 assert.match(contentJs, /requestBlankFill\(value, \(result\) =>/, 'The pill must use the same guarded sidebar bridge as the extension popup');
+assert.match(contentJs, /getExactVisibleItem\('SurajSheet'/, 'The fill action should find the companion menu when the sidebar is closed');
+assert.match(contentJs, /getExactVisibleItem\('Blank-only Autofill'/, 'The fill action should open the Apps Script sidebar on demand');
 const appsScript = fs.readFileSync(path.resolve(__dirname, '../apps-script/Code.gs'), 'utf8');
 assert.match(appsScript, /return value === '' && !formula && !isMerged;/, 'Autofill must only write cells that are truly blank, without formulas, and unmerged');
 

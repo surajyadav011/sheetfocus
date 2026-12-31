@@ -2,11 +2,11 @@
 
 **Website:** [surajyadav011.github.io/sheetfocus](https://surajyadav011.github.io/sheetfocus/)
 
-**Latest extension build:** [SurajSheet v1.5.7](https://github.com/surajyadav011/sheetfocus/releases/latest)
+**Latest extension build:** [SurajSheet v1.5.8](https://github.com/surajyadav011/sheetfocus/releases/latest)
 
 A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's **Focus Cell** and smart data-entry guides to Google Sheets without modifying your data, formulas, cell colors, or edit history. The optional free Apps Script autofill companion is separate and writes only to verified blank cells in your selection.
 
-## Features (v1.5.7)
+## Features (v1.5.8)
 - **Smart Data Validation Toast (Local Check):**
   - Set rules per column (e.g. `Col A · Number · 10 digits`, `Col B · Phone · 10 digits`, `Text Only`, `Email`, `No Blank`, `No Duplicate`).
   - Checks typing, cell commits, and pasted ranges with a small non-blocking warning pop-up — **zero changes to sheet data**.
@@ -23,7 +23,7 @@ A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's *
 - **Peek Mode (Hold-to-Focus):** Hold a key (default `Alt`; options: `Alt`, `Ctrl`, `Alt+Shift`, `Shift`) to temporarily view the crosshair — release to hide instantly. Includes its own ON/OFF toggle and tap-delay guard so `Alt+S` never flickers.
 - **Reading Ruler Mode:** Horizontal translucent guide band that follows your mouse cursor smoothly **without selecting any cell** — ideal for fast auditing. Adjustable height & opacity + quick button on the floating pill.
 - **Quick Copy Coordinate (`Alt+C`):** Press `Alt+C` to copy the active cell coordinate. The floating `F:` and `A:` chips jump to their respective cells.
-- **Blank-only Autofill (free Apps Script companion):** Set a value such as `0` in the extension popup and click once either in the popup or on the pill's `Fill 0` chip to fill selected blank cells. It skips existing values, formulas (including formulas displaying blank), and merged cells. Keep the bound SurajSheet Apps Script sidebar open so it can check cells safely; setup and update steps are in [`apps-script/README.md`](./apps-script/README.md).
+- **Blank-only Autofill (free Apps Script companion):** Set a value such as `0` in the extension popup and click once either in the popup or on the left side of the pill's `Fill 0` chip to fill selected blank cells. The extension opens the bound Apps Script sidebar on demand when the SurajSheet menu is installed. Existing values, formulas (including formulas displaying blank), and merged cells are skipped. Setup steps are in [`apps-script/README.md`](./apps-script/README.md).
 - **Column Anchor + Auto Color-Shift (`Alt+P`):**
   - Pin your active data-entry column (`Alt+P` or Pin icon) **or** let auto-track remember the last cell where you typed/pressed Enter.
   - The moment you drift to another column, the highlight **automatically shifts color** (default Warm Amber) and a glowing **`↩ D14`** chip appears on the pill.
