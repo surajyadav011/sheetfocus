@@ -1,6 +1,6 @@
 {
   "name": "surajsheet",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "description": "SurajSheet: live Focus Cell, Auto Color, entry tools and data validation for Google Sheets (Manifest V3).",
   "private": true,
   "type": "module",

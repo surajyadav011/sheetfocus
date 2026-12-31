@@ -15,6 +15,8 @@ If that spreadsheet already has an `onOpen()` function, merge the menu-building 
 
 ## Use
 
+After the one-time install, the extension popup will still show this guide card. That is expected: cell filling runs in the spreadsheet’s Apps Script sidebar, because the extension popup cannot safely read Google Sheets formulas and values. Open the spreadsheet’s top menu **SurajSheet → Blank-only Autofill** to open the actual value and fill controls.
+
 1. In the sidebar, enter a plain value such as `0`, `N/A`, or `Pending`.
 2. Select the target cells/range in the sheet.
 3. Click **Fill selected blank cells**.

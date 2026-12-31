@@ -2,11 +2,11 @@
 
 **Website:** [surajyadav011.github.io/sheetfocus](https://surajyadav011.github.io/sheetfocus/)
 
-**Latest extension build:** [SurajSheet v1.5.4](https://github.com/surajyadav011/sheetfocus/releases/latest)
+**Latest extension build:** [SurajSheet v1.5.5](https://github.com/surajyadav011/sheetfocus/releases/latest)
 
 A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's **Focus Cell** and smart data-entry guides to Google Sheets without modifying your data, formulas, cell colors, or edit history. The optional free Apps Script autofill companion is separate and writes only to verified blank cells in your selection.
 
-## Features (v1.5.4)
+## Features (v1.5.5)
 - **Smart Data Validation Toast (Local Check):**
   - Set rules per column (e.g. `Col A · Number · 10 digits`, `Col B · Phone · 10 digits`, `Text Only`, `Email`, `No Blank`, `No Duplicate`).
   - Checks typing, cell commits, and pasted ranges with a small non-blocking warning pop-up — **zero changes to sheet data**.
@@ -23,7 +23,7 @@ A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's *
 - **Peek Mode (Hold-to-Focus):** Hold a key (default `Alt`; options: `Alt`, `Ctrl`, `Alt+Shift`, `Shift`) to temporarily view the crosshair — release to hide instantly. Includes its own ON/OFF toggle and tap-delay guard so `Alt+S` never flickers.
 - **Reading Ruler Mode:** Horizontal translucent guide band that follows your mouse cursor smoothly **without selecting any cell** — ideal for fast auditing. Adjustable height & opacity + quick button on the floating pill.
 - **Quick Copy Coordinate (`Alt+C`):** Press `Alt+C` to copy the active cell coordinate. The floating `F:` and `A:` chips jump to their respective cells.
-- **Blank-only Autofill (free Apps Script companion):** Configure a value such as `0`, select a range, and fill only cells with no value and no formula. Existing values, formula cells (including formulas displaying blank), and merged cells are skipped. Setup is documented in [`apps-script/README.md`](./apps-script/README.md); the extension popup also links to it.
+- **Blank-only Autofill (free Apps Script companion):** Configure a value such as `0`, select a range, and fill only cells with no value and no formula. Existing values, formula cells (including formulas displaying blank), and merged cells are skipped. After setup, open **SurajSheet → Blank-only Autofill** from the spreadsheet’s top menu; the extension popup explains where the actual value and fill controls are.
 - **Column Anchor + Auto Color-Shift (`Alt+P`):**
   - Pin your active data-entry column (`Alt+P` or Pin icon) **or** let auto-track remember the last cell where you typed/pressed Enter.
   - The moment you drift to another column, the highlight **automatically shifts color** (default Warm Amber) and a glowing **`↩ D14`** chip appears on the pill.

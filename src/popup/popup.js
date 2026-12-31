@@ -962,7 +962,7 @@
 
   toggleQuickCopy.addEventListener('change', () => savePatch({ quickCopyEnabled: toggleQuickCopy.checked }));
   document.getElementById('blankFillSetupBtn').addEventListener('click', () => {
-    chrome.tabs.create({ url: 'https://github.com/surajyadav011/sheetfocus/tree/main/apps-script' });
+    chrome.tabs.create({ url: 'https://github.com/surajyadav011/sheetfocus/blob/main/apps-script/README.md' });
   });
 
   // Settings
