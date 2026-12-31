@@ -961,6 +961,9 @@
   clearAnchorBtn.addEventListener('click', () => sendToActiveSheet('SHEETFOCUS_CLEAR_ANCHOR'));
 
   toggleQuickCopy.addEventListener('change', () => savePatch({ quickCopyEnabled: toggleQuickCopy.checked }));
+  document.getElementById('blankFillSetupBtn').addEventListener('click', () => {
+    chrome.tabs.create({ url: 'https://github.com/surajyadav011/sheetfocus/tree/main/apps-script' });
+  });
 
   // Settings
   toggleBorder.addEventListener('change', () => savePatch({ showActiveBorder: toggleBorder.checked }));

@@ -193,4 +193,78 @@ assert.equal(cleanedCompact.compactPill, true);
 assert.equal(cleanedCompact.validationEnabled, true);
 assert.equal(cleanedCompact.validationRules.length, 1);
 
+// Blank-only Apps Script autofill: only empty cells without formulas or merges
+// are part of a write range, and a formula returning an empty string is skipped.
+const gasCode = fs.readFileSync(path.resolve(__dirname, '../apps-script/Code.gs'), 'utf8');
+const savedProperties = new Map();
+const writes = [];
+const matrix = [
+  ['', 'keep me', '', 'formula returns blank', '', ''],
+  ['0', '', '', '', '', '']
+];
+const formulaMatrix = [
+  ['', '', '', '=IF(TRUE,"","")', '', ''],
+  ['', '', '', '', '', '']
+];
+const mergedRanges = [{
+  getRow: () => 1,
+  getColumn: () => 5,
+  getNumRows: () => 1,
+  getNumColumns: () => 1
+}];
+const sheetMock = {
+  getRange(row, column, rows, columns) {
+    return {
+      getRow: () => row,
+      getColumn: () => column,
+      getValues: () => Array.from({ length: rows }, (_, r) =>
+        Array.from({ length: columns }, (_, c) => matrix[row - 1 + r][column - 1 + c])),
+      getFormulas: () => Array.from({ length: rows }, (_, r) =>
+        Array.from({ length: columns }, (_, c) => formulaMatrix[row - 1 + r][column - 1 + c])),
+      getMergedRanges: () => mergedRanges.filter((merged) =>
+        merged.getRow() <= row + rows - 1 && merged.getRow() + merged.getNumRows() - 1 >= row &&
+        merged.getColumn() <= column + columns - 1 && merged.getColumn() + merged.getNumColumns() - 1 >= column),
+      setValues(values) {
+        writes.push({ row, column, values: plain(values) });
+      }
+    };
+  }
+};
+const selectedMock = {
+  getNumRows: () => 2,
+  getNumColumns: () => 6,
+  getValues: () => plain(matrix),
+  getFormulas: () => plain(formulaMatrix),
+  getMergedRanges: () => mergedRanges,
+  getRow: () => 1,
+  getColumn: () => 1,
+  getSheet: () => sheetMock
+};
+const gasSandbox = {
+  SpreadsheetApp: { getActiveRange: () => selectedMock },
+  PropertiesService: {
+    getDocumentProperties: () => ({
+      getProperty: (key) => savedProperties.has(key) ? savedProperties.get(key) : null,
+      setProperty: (key, value) => savedProperties.set(key, value)
+    })
+  }
+};
+vm.runInNewContext(gasCode, gasSandbox, { filename: 'apps-script/Code.gs' });
+assert.equal(gasSandbox.surajSheetGetFillValue(), '0');
+const fillResult = plain(gasSandbox.surajSheetFillSelectedBlanks('0'));
+assert.equal(fillResult.filled, 8);
+assert.equal(fillResult.skipped, 4);
+assert.equal(fillResult.failed, 0);
+assert.deepEqual(writes.map(({ row, column, values }) => ({ row, column, values })), [
+  { row: 1, column: 1, values: [[0]] },
+  { row: 1, column: 3, values: [[0]] },
+  { row: 1, column: 6, values: [[0]] },
+  { row: 2, column: 2, values: [[0, 0, 0, 0, 0]] }
+]);
+assert.equal(savedProperties.get('SURAJSHEET_BLANK_FILL_VALUE'), '0');
+assert.equal(gasSandbox.surajSheetGetTypedFillValue_('001'), '001');
+assert.equal(gasSandbox.surajSheetGetTypedFillValue_('0'), 0);
+assert.throws(() => gasSandbox.surajSheetFillSelectedBlanks(' =SUM(A1:A2)'), /Formula values are disabled/);
+assert.equal(writes.length, 4, 'Rejecting a formula fill value must not write any cells');
+
 console.log('All SurajSheet config unit tests passed!');

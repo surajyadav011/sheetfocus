@@ -1,0 +1,75 @@
+<!doctype html>
+<html>
+  <head>
+    <base target="_top">
+    <style>
+      :root { color-scheme: light; font: 13px/1.45 Arial, sans-serif; }
+      body { margin: 0; padding: 18px; color: #172033; background: #f8fafc; }
+      .card { padding: 16px; border: 1px solid #dbe3ef; border-radius: 14px; background: #fff; box-shadow: 0 5px 18px #1e293b0b; }
+      .brand { margin: 0 0 4px; color: #e11d48; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+      h1 { margin: 0 0 7px; font-size: 20px; line-height: 1.2; }
+      .intro { margin: 0 0 17px; color: #64748b; }
+      label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 700; }
+      input { box-sizing: border-box; width: 100%; height: 40px; padding: 0 11px; border: 1px solid #cbd5e1; border-radius: 9px; color: #0f172a; background: #fff; font: inherit; }
+      input:focus { outline: 2px solid #fda4af; border-color: #e11d48; }
+      button { width: 100%; min-height: 42px; margin-top: 13px; border: 0; border-radius: 9px; color: #fff; background: #e11d48; font: 700 13px Arial, sans-serif; cursor: pointer; }
+      button:hover { background: #be123c; }
+      button:disabled { opacity: .6; cursor: wait; }
+      .guard { margin: 15px 0 0; padding: 10px; border-radius: 9px; color: #475569; background: #f1f5f9; font-size: 11px; }
+      #status { min-height: 18px; margin: 12px 0 0; color: #475569; font-size: 12px; }
+      #status.error { color: #be123c; }
+      #status.success { color: #047857; }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <p class="brand">SurajSheet · Entry Tool</p>
+      <h1>Blank-only Autofill</h1>
+      <p class="intro">Choose a fill value, select a range in the sheet, then fill only its empty cells.</p>
+      <label for="fillValue">Value to fill</label>
+      <input id="fillValue" type="text" maxlength="500" value="0" autocomplete="off" aria-describedby="guard">
+      <button id="fillButton" type="button">Fill selected blank cells</button>
+      <p class="guard" id="guard">Existing values, formulas (including formulas showing blank), and merged cells are skipped. This tool does not clear or replace them.</p>
+      <p id="status" role="status" aria-live="polite"></p>
+    </main>
+    <script>
+      const input = document.getElementById('fillValue');
+      const button = document.getElementById('fillButton');
+      const status = document.getElementById('status');
+
+      function showStatus(message, kind) {
+        status.textContent = message;
+        status.className = kind || '';
+      }
+
+      google.script.run
+        .withSuccessHandler((value) => { input.value = value; })
+        .withFailureHandler((error) => showStatus(error.message || String(error), 'error'))
+        .surajSheetGetFillValue();
+
+      input.addEventListener('change', () => {
+        google.script.run
+          .withFailureHandler((error) => showStatus(error.message || String(error), 'error'))
+          .surajSheetSaveFillValue(input.value);
+      });
+
+      button.addEventListener('click', () => {
+        button.disabled = true;
+        showStatus('Checking the selected cells…');
+        google.script.run
+          .withSuccessHandler((result) => {
+            button.disabled = false;
+            const parts = [`Filled ${result.filled} blank cell${result.filled === 1 ? '' : 's'}.`];
+            if (result.skipped) parts.push(`Skipped ${result.skipped} nonblank, formula, or merged cell${result.skipped === 1 ? '' : 's'}.`);
+            if (result.failed) parts.push(`${result.failed} blank cell${result.failed === 1 ? '' : 's'} could not be edited (for example, protected cells).`);
+            showStatus(parts.join(' '), result.failed ? 'error' : 'success');
+          })
+          .withFailureHandler((error) => {
+            button.disabled = false;
+            showStatus(error.message || String(error), 'error');
+          })
+          .surajSheetFillSelectedBlanks(input.value);
+      });
+    </script>
+  </body>
+</html>
