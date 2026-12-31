@@ -192,9 +192,6 @@ const cleanedCompact = C.sanitizeSettings({ compactPill: true, validationEnabled
 assert.equal(cleanedCompact.compactPill, true);
 assert.equal(cleanedCompact.validationEnabled, true);
 assert.equal(cleanedCompact.validationRules.length, 1);
-assert.equal(C.DEFAULT_SETTINGS.blankFillValue, '0');
-assert.equal(C.sanitizeSettings({ blankFillValue: '001' }).blankFillValue, '001');
-assert.equal(C.sanitizeSettings({ blankFillValue: 'x'.repeat(501) }).blankFillValue, '0');
 
 // Blank-only Apps Script autofill: only empty cells without formulas or merges
 // are part of a write range, and a formula returning an empty string is skipped.
@@ -269,87 +266,5 @@ assert.equal(gasSandbox.surajSheetGetTypedFillValue_('001'), '001');
 assert.equal(gasSandbox.surajSheetGetTypedFillValue_('0'), 0);
 assert.throws(() => gasSandbox.surajSheetFillSelectedBlanks(' =SUM(A1:A2)'), /Formula values are disabled/);
 assert.equal(writes.length, 4, 'Rejecting a formula fill value must not write any cells');
-
-// Apps Script sidebar receives one-click extension requests and calls the same
-// guarded server function, then posts the result back to the Sheet parent.
-const sidebarHtml = fs.readFileSync(path.resolve(__dirname, '../apps-script/Sidebar.html'), 'utf8');
-const sidebarScript = sidebarHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1];
-assert.ok(sidebarScript, 'Apps Script sidebar client script should exist');
-const sidebarElements = new Map(['fillValue', 'fillButton', 'status'].map((id) => [id, {
-  value: id === 'fillValue' ? '0' : '',
-  disabled: false,
-  textContent: '',
-  className: '',
-  listeners: {},
-  addEventListener(type, listener) { this.listeners[type] = listener; }
-}]));
-const sidebarMessages = [];
-const sidebarWindow = {
-  parent: { postMessage: (message, targetOrigin) => sidebarMessages.push({ message: plain(message), targetOrigin }) },
-  listeners: {},
-  addEventListener(type, listener) { this.listeners[type] = listener; }
-};
-const sidebarCalls = [];
-const sidebarRun = {
-  success: null,
-  failure: null,
-  withSuccessHandler(handler) { this.success = handler; return this; },
-  withFailureHandler(handler) { this.failure = handler; return this; },
-  surajSheetGetFillValue() { this.success('0'); return this; },
-  surajSheetSaveFillValue(value) { sidebarCalls.push({ method: 'save', value }); return this; },
-  surajSheetFillSelectedBlanks(value) {
-    sidebarCalls.push({ method: 'fill', value });
-    this.success({ ok: true, filled: 3, skipped: 1, failed: 0, value });
-    return this;
-  }
-};
-const sidebarSandbox = {
-  document: { getElementById: (id) => sidebarElements.get(id) },
-  window: sidebarWindow,
-  google: { script: { run: sidebarRun } }
-};
-vm.runInNewContext(sidebarScript, sidebarSandbox, { filename: 'apps-script/Sidebar.html' });
-const sidebarMessageHandler = sidebarWindow.listeners.message;
-const parentWindow = sidebarWindow.parent;
-sidebarMessageHandler({
-  source: {}, origin: 'https://untrusted.example',
-  data: { channel: 'SURAJSHEET_BLANK_FILL', type: 'FILL', requestId: 'bad', value: '0' }
-});
-assert.equal(sidebarCalls.length, 0, 'Sidebar must reject messages from non-parent origins');
-sidebarMessageHandler({
-  source: parentWindow, origin: 'https://docs.google.com',
-  data: { channel: 'SURAJSHEET_BLANK_FILL', type: 'FILL', requestId: 'req-1', value: '0' }
-});
-assert.deepEqual(sidebarCalls, [{ method: 'fill', value: '0' }]);
-assert.equal(sidebarMessages.length, 1);
-assert.equal(sidebarMessages[0].message.type, 'RESULT');
-assert.equal(sidebarMessages[0].message.requestId, 'req-1');
-assert.equal(sidebarMessages[0].message.result.filled, 3);
-
-sidebarElements.get('fillValue').value = 'N/A';
-sidebarElements.get('fillButton').listeners.click();
-assert.deepEqual(sidebarCalls, [
-  { method: 'fill', value: '0' },
-  { method: 'fill', value: 'N/A' }
-], 'The original sidebar fill button must remain available alongside popup requests');
-assert.match(sidebarElements.get('status').textContent, /Filled 3 blank cells/);
-
-const popupHtml = fs.readFileSync(path.resolve(__dirname, '../src/popup/popup.html'), 'utf8');
-const popupJs = fs.readFileSync(path.resolve(__dirname, '../src/popup/popup.js'), 'utf8');
-assert.match(popupHtml, /id="blankFillValueInput"/);
-assert.match(popupHtml, /id="blankFillButton"/);
-assert.match(popupJs, /type: 'SHEETFOCUS_BLANK_FILL'/);
-
-const contentJs = fs.readFileSync(path.resolve(__dirname, '../src/content/content.js'), 'utf8');
-assert.match(contentJs, /className = 'sf-fill-chip'/, 'The on-sheet pill must expose a blank-only autofill value chip');
-assert.match(contentJs, /blankFillChip\.textContent = fillValue \? `Fill \$\{fillValue\.slice\(0, 16\)\}`/, 'The pill must display the configured fill value');
-assert.match(contentJs, /pill\.append\(grip, blankFillChip, focusBtn/, 'The autofill chip must appear on the left side of the pill');
-assert.match(contentJs, /blankFillChip\.addEventListener\('click'/, 'Clicking the pill value must trigger autofill');
-assert.match(contentJs, /requestBlankFill\(value, \(result\) =>/, 'The pill must use the same guarded sidebar bridge as the extension popup');
-assert.match(contentJs, /getExactVisibleItem\('SurajSheet'/, 'The fill action should find the companion menu when the sidebar is closed');
-assert.match(contentJs, /waitForExactVisibleItem\(\s*'Blank-only Autofill'/, 'The fill action should wait for and open the Apps Script sidebar on demand');
-assert.match(contentJs, /waitForExactVisibleItem\(/, 'The asynchronous Google Sheets menu must be allowed time to render before the action is treated as missing');
-const appsScript = fs.readFileSync(path.resolve(__dirname, '../apps-script/Code.gs'), 'utf8');
-assert.match(appsScript, /return value === '' && !formula && !isMerged;/, 'Autofill must only write cells that are truly blank, without formulas, and unmerged');
 
 console.log('All SurajSheet config unit tests passed!');

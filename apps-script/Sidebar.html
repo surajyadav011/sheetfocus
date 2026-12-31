@@ -15,7 +15,6 @@
       button { width: 100%; min-height: 42px; margin-top: 13px; border: 0; border-radius: 9px; color: #fff; background: #e11d48; font: 700 13px Arial, sans-serif; cursor: pointer; }
       button:hover { background: #be123c; }
       button:disabled { opacity: .6; cursor: wait; }
-      .extension-note { margin: 12px 0 0; color: #64748b; font-size: 11px; }
       .guard { margin: 15px 0 0; padding: 10px; border-radius: 9px; color: #475569; background: #f1f5f9; font-size: 11px; }
       #status { min-height: 18px; margin: 12px 0 0; color: #475569; font-size: 12px; }
       #status.error { color: #be123c; }
@@ -31,7 +30,6 @@
       <input id="fillValue" type="text" maxlength="500" value="0" autocomplete="off" aria-describedby="guard">
       <button id="fillButton" type="button">Fill selected blank cells</button>
       <p class="guard" id="guard">Existing values, formulas (including formulas showing blank), and merged cells are skipped. This tool does not clear or replace them.</p>
-      <p class="extension-note">You can also fill in one click from the SurajSheet extension popup while this sidebar stays open.</p>
       <p id="status" role="status" aria-live="polite"></p>
     </main>
     <script>
@@ -71,45 +69,6 @@
             showStatus(error.message || String(error), 'error');
           })
           .surajSheetFillSelectedBlanks(input.value);
-      });
-
-      // The extension popup forwards one-click fill requests through the
-      // Google Sheets parent frame. The server still performs the blank and
-      // formula checks before any write.
-      window.addEventListener('message', (event) => {
-        if (event.source !== window.parent || event.origin !== 'https://docs.google.com') return;
-        const request = event.data;
-        if (!request || request.channel !== 'SURAJSHEET_BLANK_FILL' || request.type !== 'FILL' ||
-            typeof request.requestId !== 'string' || typeof request.value !== 'string') return;
-        button.disabled = true;
-        showStatus('Checking the selected cells…');
-        google.script.run
-          .withSuccessHandler((result) => {
-            button.disabled = false;
-            input.value = result.value;
-            const parts = [`Filled ${result.filled} blank cell${result.filled === 1 ? '' : 's'}.`];
-            if (result.skipped) parts.push(`Skipped ${result.skipped} nonblank, formula, or merged cell${result.skipped === 1 ? '' : 's'}.`);
-            if (result.failed) parts.push(`${result.failed} blank cell${result.failed === 1 ? '' : 's'} could not be edited.`);
-            showStatus(parts.join(' '), result.failed ? 'error' : 'success');
-            window.parent.postMessage({
-              channel: 'SURAJSHEET_BLANK_FILL',
-              type: 'RESULT',
-              requestId: request.requestId,
-              result
-            }, '*');
-          })
-          .withFailureHandler((error) => {
-            button.disabled = false;
-            const message = error.message || String(error);
-            showStatus(message, 'error');
-            window.parent.postMessage({
-              channel: 'SURAJSHEET_BLANK_FILL',
-              type: 'RESULT',
-              requestId: request.requestId,
-              result: { ok: false, error: message }
-            }, '*');
-          })
-          .surajSheetFillSelectedBlanks(request.value);
       });
     </script>
   </body>

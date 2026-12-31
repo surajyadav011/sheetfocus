@@ -139,9 +139,6 @@
     // Quick Copy Coordinate (click cell badge or Alt+C)
     quickCopyEnabled: true,
 
-    // Blank-only Autofill companion: value sent to the bound Apps Script sidebar.
-    blankFillValue: '0',
-
     // Data-Entry Column Anchor & Auto Color-Shift
     anchorEnabled: true,
     anchorAutoTrack: true,
@@ -829,9 +826,6 @@
       rulerOpacity: clamp(src.rulerOpacity, 0.06, 0.45, DEFAULT_SETTINGS.rulerOpacity),
 
       quickCopyEnabled: bool(src.quickCopyEnabled, DEFAULT_SETTINGS.quickCopyEnabled),
-      blankFillValue: typeof src.blankFillValue === 'string' && src.blankFillValue.length <= 500
-        ? src.blankFillValue
-        : DEFAULT_SETTINGS.blankFillValue,
 
       anchorEnabled: bool(src.anchorEnabled, DEFAULT_SETTINGS.anchorEnabled),
       anchorAutoTrack: bool(src.anchorAutoTrack, DEFAULT_SETTINGS.anchorAutoTrack),
