@@ -1321,25 +1321,40 @@ input:checked + .switch-sm::after {
   gap: 8px;
 }
 
+.quick-jump-header .setting-info {
+  min-width: 0;
+  flex: 1;
+}
+
 .quick-jump-add-toggle {
+  appearance: none;
   flex: 0 0 28px;
   width: 28px;
   height: 28px;
+  display: grid;
+  place-items: center;
   padding: 0;
   border: 1px solid var(--accent-edge);
   border-radius: 8px;
   color: #d1fae5;
   background: rgba(16, 185, 129, 0.12);
-  font-family: inherit;
+  font: inherit;
   font-size: 19px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 150ms ease;
 }
 
 .quick-jump-add-toggle:hover {
   border-color: var(--accent);
   background: rgba(16, 185, 129, 0.2);
+  transform: translateY(-1px);
+}
+
+.quick-jump-add-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .quick-jump-editor {
@@ -1384,7 +1399,7 @@ input:checked + .switch-sm::after {
 }
 
 .quick-jump-chip-go {
-  max-width: 180px;
+  max-width: 220px;
   padding: 4px 8px;
   overflow: hidden;
   font-size: 10px;

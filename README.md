@@ -2,11 +2,11 @@
 
 **Website:** [surajyadav011.github.io/sheetfocus](https://surajyadav011.github.io/sheetfocus/)
 
-**Latest extension build:** [SurajSheet v1.5.12](https://github.com/surajyadav011/sheetfocus/releases/latest)
+**Latest extension build:** [SurajSheet v1.5.13](https://github.com/surajyadav011/sheetfocus/releases/latest)
 
 A lightweight, zero-lag **Chrome Extension (Manifest V3)** that brings Excel's **Focus Cell** and smart data-entry guides to Google Sheets without modifying your data, formulas, cell colors, or edit history. The optional free Apps Script autofill companion is separate and writes only to verified blank cells in your selection.
 
-## Features (v1.5.12)
+## Features (v1.5.13)
 - **Smart Data Validation Toast (Local Check):**
   - Set rules per column (e.g. `Col A · Number · 10 digits`, `Col B · Phone · 10 digits`, `Text Only`, `Email`, `No Blank`, `No Duplicate`).
   - Checks typing, cell commits, and pasted ranges with a small non-blocking warning pop-up — **zero changes to sheet data**.

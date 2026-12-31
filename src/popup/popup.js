@@ -579,9 +579,13 @@
         const jump = document.createElement('button');
         jump.type = 'button';
         jump.className = 'quick-jump-chip-go';
-        jump.textContent = entry.label ? `${entry.col} · ${entry.label}` : entry.col;
-        jump.title = `Jump to column ${entry.col} on the active row`;
-        jump.setAttribute('aria-label', `Jump to column ${entry.col} on the active row`);
+        jump.textContent = entry.label ? `${entry.label} · ${entry.col}` : entry.col;
+        jump.title = entry.label
+          ? `${entry.label} (column ${entry.col}) — jump on the active row`
+          : `Jump to column ${entry.col} on the active row`;
+        jump.setAttribute('aria-label', entry.label
+          ? `Jump to ${entry.label}, column ${entry.col}, on the active row`
+          : `Jump to column ${entry.col} on the active row`);
         jump.addEventListener('click', () => sendToActiveSheet('SHEETFOCUS_JUMP_TO_COLUMN', { column: entry.col }));
 
         const remove = document.createElement('button');
@@ -609,10 +613,26 @@
       return;
     }
     const existing = settings.quickJumpColumns || [];
-    if (existing.some((item) => item.col === entry.col)) {
-      ui.feedback.className = 'quick-jump-feedback is-error';
-      ui.feedback.textContent = `${entry.col} is already saved.`;
-      ui.input.focus();
+    const existingIndex = existing.findIndex((item) => item.col === entry.col);
+    if (existingIndex >= 0) {
+      const previous = existing[existingIndex];
+      if (!entry.label || entry.label === previous.label) {
+        ui.feedback.className = 'quick-jump-feedback is-error';
+        ui.feedback.textContent = entry.label
+          ? `${entry.col} is already saved with that name.`
+          : `${entry.col} is already saved. Add a name like ${entry.col}:Phone to label it.`;
+        ui.input.focus();
+        return;
+      }
+      const updated = existing.map((item, index) => index === existingIndex ? entry : item);
+      savePatch({ quickJumpColumns: updated });
+      ui.input.value = '';
+      ui.editor.hidden = true;
+      ui.toggle.setAttribute('aria-expanded', 'false');
+      ui.toggle.textContent = '+';
+      ui.toggle.title = 'Add a quick-jump column';
+      ui.feedback.className = 'quick-jump-feedback';
+      ui.feedback.textContent = `Updated ${entry.col} name to “${entry.label}”.`;
       return;
     }
     if (existing.length >= 150) {
@@ -625,6 +645,8 @@
     ui.input.value = '';
     ui.editor.hidden = true;
     ui.toggle.setAttribute('aria-expanded', 'false');
+    ui.toggle.textContent = '+';
+    ui.toggle.title = 'Add a quick-jump column';
     ui.feedback.className = 'quick-jump-feedback';
     ui.feedback.textContent = `Added ${entry.col}. Click its chip to jump on the active row.`;
   }
@@ -1052,9 +1074,12 @@
     chrome.tabs.create({ url: 'https://github.com/surajyadav011/sheetfocus/blob/main/apps-script/README.md' });
   });
   for (const ui of quickJumpUis) {
+    ui.toggle.title = 'Add a quick-jump column';
     ui.toggle.addEventListener('click', () => {
       ui.editor.hidden = !ui.editor.hidden;
       ui.toggle.setAttribute('aria-expanded', String(!ui.editor.hidden));
+      ui.toggle.textContent = ui.editor.hidden ? '+' : '−';
+      ui.toggle.title = ui.editor.hidden ? 'Add a quick-jump column' : 'Close column editor';
       if (!ui.editor.hidden) ui.input.focus();
     });
     ui.add.addEventListener('click', () => addQuickJumpColumn(ui));
