@@ -326,4 +326,26 @@ assert.equal(sidebarMessages[0].message.type, 'RESULT');
 assert.equal(sidebarMessages[0].message.requestId, 'req-1');
 assert.equal(sidebarMessages[0].message.result.filled, 3);
 
+sidebarElements.get('fillValue').value = 'N/A';
+sidebarElements.get('fillButton').listeners.click();
+assert.deepEqual(sidebarCalls, [
+  { method: 'fill', value: '0' },
+  { method: 'fill', value: 'N/A' }
+], 'The original sidebar fill button must remain available alongside popup requests');
+assert.match(sidebarElements.get('status').textContent, /Filled 3 blank cells/);
+
+const popupHtml = fs.readFileSync(path.resolve(__dirname, '../src/popup/popup.html'), 'utf8');
+const popupJs = fs.readFileSync(path.resolve(__dirname, '../src/popup/popup.js'), 'utf8');
+assert.match(popupHtml, /id="blankFillValueInput"/);
+assert.match(popupHtml, /id="blankFillButton"/);
+assert.match(popupJs, /type: 'SHEETFOCUS_BLANK_FILL'/);
+
+const contentJs = fs.readFileSync(path.resolve(__dirname, '../src/content/content.js'), 'utf8');
+assert.match(contentJs, /className = 'sf-fill-chip'/, 'The on-sheet pill must expose a blank-only autofill value chip');
+assert.match(contentJs, /blankFillChip\.textContent = fillValue \? `Fill \$\{fillValue\.slice\(0, 16\)\}`/, 'The pill must display the configured fill value');
+assert.match(contentJs, /blankFillChip\.addEventListener\('click'/, 'Clicking the pill value must trigger autofill');
+assert.match(contentJs, /requestBlankFill\(value, \(result\) =>/, 'The pill must use the same guarded sidebar bridge as the extension popup');
+const appsScript = fs.readFileSync(path.resolve(__dirname, '../apps-script/Code.gs'), 'utf8');
+assert.match(appsScript, /return value === '' && !formula && !isMerged;/, 'Autofill must only write cells that are truly blank, without formulas, and unmerged');
+
 console.log('All SurajSheet config unit tests passed!');

@@ -60,6 +60,7 @@
   let toastTimer = null;
   let cellBadgeObserver = null;
   let pillDragState = null;
+  let blankFillInProgress = false;
 
   const isFollowWanted = () =>
     Boolean(settings.extensionEnabled && (settings.autoColorEnabled || isPeeking));
@@ -531,6 +532,39 @@
 
     .sf-req-group.is-hidden {
       display: none;
+    }
+
+    .sf-fill-chip {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      height: 20px;
+      max-width: 122px;
+      padding: 0 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      background: rgba(14, 165, 233, 0.16);
+      color: #bae6fd;
+      font: inherit;
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+      transition: transform 120ms ease, background-color 150ms ease, border-color 150ms ease;
+    }
+
+    .sf-fill-chip:hover {
+      transform: translateY(-0.5px);
+      background: rgba(14, 165, 233, 0.28);
+      border-color: rgba(125, 211, 252, 0.7);
+    }
+
+    .sf-fill-chip:disabled {
+      opacity: 0.58;
+      cursor: progress;
+      transform: none;
     }
 
     .sf-req-chip {
@@ -1022,6 +1056,12 @@
   metaBadge.className = 'sf-meta-badge';
   metaBadge.textContent = 'Alt+S';
 
+  const blankFillChip = document.createElement('button');
+  blankFillChip.type = 'button';
+  blankFillChip.className = 'sf-fill-chip';
+  blankFillChip.setAttribute('aria-label', 'Fill selected blank cells');
+  blankFillChip.textContent = 'Fill 0';
+
   const reqGroup = document.createElement('span');
   reqGroup.className = 'sf-req-group is-hidden';
 
@@ -1056,7 +1096,7 @@
     <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
   </svg>`;
 
-  toolsGroup.append(focusCellBadge, metaBadge, reqGroup, skipRowBtn, anchorChip, rulerBtn, pinBtn);
+  toolsGroup.append(focusCellBadge, metaBadge, blankFillChip, reqGroup, skipRowBtn, anchorChip, rulerBtn, pinBtn);
 
   const divider = document.createElement('span');
   divider.className = 'sf-divider';
@@ -1487,6 +1527,17 @@
     }
 
     metaBadge.style.display = 'inline-flex';
+    const fillValue = typeof settings.blankFillValue === 'string' ? settings.blankFillValue : '';
+    blankFillChip.style.display = fillValue ? 'inline-flex' : 'none';
+    blankFillChip.textContent = fillValue ? `Fill ${fillValue.slice(0, 16)}` : 'Fill';
+    blankFillChip.title = fillValue
+      ? `Fill selected blank cells with: ${fillValue}. Existing values, formulas, and merged cells are skipped.`
+      : 'Set a value in SurajSheet → Entry Tools to enable blank-only autofill.';
+    blankFillChip.setAttribute('aria-label', fillValue
+      ? `Fill selected blank cells with ${fillValue}`
+      : 'Blank-only autofill value is not set');
+    blankFillChip.disabled = blankFillInProgress;
+    if (blankFillInProgress) blankFillChip.textContent = 'Filling…';
     if (settings.autoColorEnabled && lastActiveCellLabel) {
       const focusAddress = Config.parseCellAddress(lockedFocusCell)?.cell;
       const activeAddress = Config.parseCellAddress(lastActiveCellLabel)?.cell;
@@ -3089,6 +3140,38 @@
     if (isOverlayWanted()) scheduleDetect({ preferFull: true, burst: true });
   }, { passive: true });
 
+  function requestBlankFill(value, onResult) {
+    if (!value || value.length > 500 || /^\s*=/.test(value)) {
+      onResult({ ok: false, error: 'Enter a plain value (not a formula) first.' });
+      return;
+    }
+    const sidebarFrame = Array.from(document.querySelectorAll('iframe')).find(isSurajSheetSidebarFrame);
+    if (!sidebarFrame || !sidebarFrame.contentWindow) {
+      onResult({ ok: false, error: 'Open SurajSheet → Blank-only Autofill from the Sheet menu once, then keep its sidebar open.' });
+      return;
+    }
+    const requestId = `blank-fill-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const timeoutId = setTimeout(() => {
+      const pending = pendingBlankFillRequests.get(requestId);
+      if (!pending) return;
+      pendingBlankFillRequests.delete(requestId);
+      pending.onResult({ ok: false, error: 'The Sheet sidebar did not respond. Reopen SurajSheet → Blank-only Autofill and try again.' });
+    }, 120000);
+    pendingBlankFillRequests.set(requestId, { onResult, timeoutId });
+    try {
+      sidebarFrame.contentWindow.postMessage({
+        channel: 'SURAJSHEET_BLANK_FILL',
+        type: 'FILL',
+        requestId,
+        value
+      }, '*');
+    } catch (_) {
+      clearTimeout(timeoutId);
+      pendingBlankFillRequests.delete(requestId);
+      onResult({ ok: false, error: 'Could not reach the Sheet sidebar. Reopen it and try again.' });
+    }
+  }
+
   // Pill controls
   focusBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -3119,6 +3202,37 @@
     if (settings.extensionEnabled && settings.focusActive && lockedFocusCell) {
       jumpToCellAddress(lockedFocusCell);
     }
+  });
+
+  blankFillChip.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!settings.extensionEnabled || blankFillChip.disabled) return;
+    const value = typeof settings.blankFillValue === 'string' ? settings.blankFillValue : '';
+    if (!value || value.length > 500 || /^\s*=/.test(value)) {
+      showToast('Set a plain autofill value in Entry Tools', 'off', 1800);
+      return;
+    }
+    blankFillInProgress = true;
+    blankFillChip.disabled = true;
+    blankFillChip.textContent = 'Filling…';
+    requestBlankFill(value, (result) => {
+      blankFillInProgress = false;
+      blankFillChip.disabled = false;
+      updatePillUI();
+      if (!result?.ok) {
+        showToast(result?.error || 'Blank-only autofill could not run', 'off', 2400);
+        return;
+      }
+      const filled = Number(result.filled) || 0;
+      const skipped = Number(result.skipped) || 0;
+      const failed = Number(result.failed) || 0;
+      showToast(failed
+        ? `Filled ${filled}; ${skipped} protected; ${failed} failed`
+        : filled
+          ? `Filled ${filled} blank cell${filled === 1 ? '' : 's'}; skipped ${skipped}`
+          : `No blank cells to fill; skipped ${skipped}`, failed ? 'off' : 'on', 2400);
+    });
   });
 
   skipRowBtn.addEventListener('click', (e) => {
@@ -3339,29 +3453,7 @@
     }
     if (message.type === 'SHEETFOCUS_BLANK_FILL') {
       const value = typeof message.value === 'string' ? message.value : '';
-      if (!value || value.length > 500 || /^\s*=/.test(value)) {
-        sendResponse({ ok: false, error: 'Enter a plain value (not a formula) first.' });
-        return false;
-      }
-      const sidebarFrame = Array.from(document.querySelectorAll('iframe')).find(isSurajSheetSidebarFrame);
-      if (!sidebarFrame || !sidebarFrame.contentWindow) {
-        sendResponse({ ok: false, error: 'Open SurajSheet → Blank-only Autofill from the Sheet menu once, then keep its sidebar open.' });
-        return false;
-      }
-      const requestId = `blank-fill-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const timeoutId = setTimeout(() => {
-        const pending = pendingBlankFillRequests.get(requestId);
-        if (!pending) return;
-        pendingBlankFillRequests.delete(requestId);
-        pending.sendResponse({ ok: false, error: 'The Sheet sidebar did not respond. Reopen SurajSheet → Blank-only Autofill and try again.' });
-      }, 120000);
-      pendingBlankFillRequests.set(requestId, { sendResponse, timeoutId });
-      sidebarFrame.contentWindow.postMessage({
-        channel: 'SURAJSHEET_BLANK_FILL',
-        type: 'FILL',
-        requestId,
-        value
-      }, '*');
+      requestBlankFill(value, sendResponse);
       return true;
     }
     if (message.type === 'SHEETFOCUS_TOGGLE_FOCUS') {
@@ -3453,7 +3545,7 @@
     if (!pending) return;
     clearTimeout(pending.timeoutId);
     pendingBlankFillRequests.delete(data.requestId);
-    pending.sendResponse(data.result && typeof data.result === 'object'
+    pending.onResult(data.result && typeof data.result === 'object'
       ? data.result
       : { ok: false, error: 'The Sheet sidebar returned an invalid response.' });
   });
