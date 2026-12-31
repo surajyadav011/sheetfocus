@@ -1,4 +1,4 @@
-# SurajSheet — Excel-Style Focus Cell for Google Sheets
+# SurajSheet:  Excel-Style Focus Cell for Google Sheets
 
 **Website:** [surajyadav011.github.io/sheetfocus](https://surajyadav011.github.io/sheetfocus/)
 
