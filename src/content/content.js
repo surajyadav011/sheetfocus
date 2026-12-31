@@ -623,6 +623,131 @@
       gap: 3px;
     }
 
+    .sf-jump-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      min-width: 0;
+      max-width: min(190px, 28vw);
+    }
+
+    .sf-jump-list {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .sf-jump-list::-webkit-scrollbar {
+      display: none;
+    }
+
+    .sf-jump-chip,
+    .sf-jump-add {
+      appearance: none;
+      flex: 0 0 auto;
+      height: 22px;
+      padding: 0 7px;
+      border: 1px solid rgba(52, 211, 153, 0.42);
+      border-radius: 7px;
+      color: #d1fae5;
+      background: rgba(16, 185, 129, 0.13);
+      font: inherit;
+      font-size: 10px;
+      font-weight: 650;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+    }
+
+    .sf-jump-chip {
+      max-width: 135px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sf-jump-chip:hover,
+    .sf-jump-add:hover {
+      border-color: rgba(52, 211, 153, 0.8);
+      background: rgba(16, 185, 129, 0.25);
+    }
+
+    .sf-jump-chip:active,
+    .sf-jump-add:active {
+      transform: scale(0.96);
+    }
+
+    .sf-jump-add {
+      width: 22px;
+      padding: 0;
+      border-radius: 50%;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .sf-jump-editor {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 54px;
+      z-index: 10;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      width: min(250px, calc(100vw - 24px));
+      padding: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      border-radius: 11px;
+      background: rgba(15, 23, 42, 0.97);
+      box-shadow: 0 10px 28px rgba(2, 6, 23, 0.42);
+      backdrop-filter: blur(12px);
+    }
+
+    .sf-jump-editor.is-open {
+      display: flex;
+    }
+
+    .sf-jump-input {
+      box-sizing: border-box;
+      min-width: 0;
+      flex: 1;
+      height: 28px;
+      padding: 0 8px;
+      border: 1px solid rgba(148, 163, 184, 0.32);
+      border-radius: 7px;
+      outline: none;
+      color: #f8fafc;
+      background: rgba(30, 41, 59, 0.92);
+      font: inherit;
+      font-size: 11px;
+    }
+
+    .sf-jump-input:focus {
+      border-color: #34d399;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.18);
+    }
+
+    .sf-jump-save {
+      appearance: none;
+      flex: 0 0 auto;
+      height: 28px;
+      padding: 0 9px;
+      border: 1px solid rgba(52, 211, 153, 0.48);
+      border-radius: 7px;
+      color: #d1fae5;
+      background: rgba(16, 185, 129, 0.2);
+      font: inherit;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .sf-jump-save:hover {
+      background: rgba(16, 185, 129, 0.32);
+    }
+
     .sf-divider {
       width: 1px;
       height: 16px;
@@ -792,6 +917,7 @@
     .sf-pill.is-compact .sf-focus-btn,
     .sf-pill.is-compact .sf-auto-btn,
     .sf-pill.is-compact .sf-tools-group,
+    .sf-pill.is-compact .sf-jump-editor,
     .sf-pill.is-compact .sf-divider,
     .sf-pill.is-compact .sf-switch,
     .sf-pill.is-compact .sf-collapse-btn {
@@ -1021,6 +1147,34 @@
   metaBadge.className = 'sf-meta-badge';
   metaBadge.textContent = 'Alt+S';
 
+  const quickJumpGroup = document.createElement('span');
+  quickJumpGroup.className = 'sf-jump-group';
+  const quickJumpList = document.createElement('span');
+  quickJumpList.className = 'sf-jump-list';
+  quickJumpList.setAttribute('aria-label', 'Saved quick column jumps');
+  const quickJumpAdd = document.createElement('button');
+  quickJumpAdd.type = 'button';
+  quickJumpAdd.className = 'sf-jump-add';
+  quickJumpAdd.textContent = '+';
+  quickJumpAdd.title = 'Add a quick column jump';
+  quickJumpAdd.setAttribute('aria-label', 'Add a quick column jump');
+  quickJumpAdd.setAttribute('aria-expanded', 'false');
+  quickJumpGroup.append(quickJumpList, quickJumpAdd);
+
+  const quickJumpEditor = document.createElement('div');
+  quickJumpEditor.className = 'sf-jump-editor';
+  const quickJumpInput = document.createElement('input');
+  quickJumpInput.type = 'text';
+  quickJumpInput.className = 'sf-jump-input';
+  quickJumpInput.maxLength = 40;
+  quickJumpInput.placeholder = 'Column e.g. C or C:Phone';
+  quickJumpInput.setAttribute('aria-label', 'Column letter and optional name');
+  const quickJumpSave = document.createElement('button');
+  quickJumpSave.type = 'button';
+  quickJumpSave.className = 'sf-jump-save';
+  quickJumpSave.textContent = 'Add';
+  quickJumpEditor.append(quickJumpInput, quickJumpSave);
+
   const reqGroup = document.createElement('span');
   reqGroup.className = 'sf-req-group is-hidden';
 
@@ -1055,7 +1209,7 @@
     <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
   </svg>`;
 
-  toolsGroup.append(focusCellBadge, metaBadge, reqGroup, skipRowBtn, anchorChip, rulerBtn, pinBtn);
+  toolsGroup.append(focusCellBadge, metaBadge, quickJumpGroup, reqGroup, skipRowBtn, anchorChip, rulerBtn, pinBtn);
 
   const divider = document.createElement('span');
   divider.className = 'sf-divider';
@@ -1085,6 +1239,7 @@
   bubbleBtn.appendChild(bubbleDot);
 
   pill.append(grip, focusBtn, autoBtn, toolsGroup, divider, masterSwitch, collapseBtn, bubbleBtn);
+  pill.appendChild(quickJumpEditor);
 
   // Toast HUD
   const toast = document.createElement('div');
@@ -1454,6 +1609,7 @@
     focusBtn.classList.toggle('is-on', settings.extensionEnabled && settings.focusActive);
     autoBtn.setAttribute('aria-pressed', settings.autoColorEnabled ? 'true' : 'false');
     autoBtn.classList.toggle('is-on', settings.extensionEnabled && settings.autoColorEnabled);
+    renderPillQuickJumps();
     autoBtn.title = settings.autoColorEnabled
       ? `Auto Color is ON (${settings.autoColorScope}) · ${Config.formatShortcut(settings.autoColorShortcut)} to turn off`
       : `Auto Color is OFF · ${Config.formatShortcut(settings.autoColorShortcut)} to turn on`;
@@ -1464,6 +1620,8 @@
     if (!settings.extensionEnabled) {
       pill.classList.add('is-disabled');
       pill.classList.remove('is-ready', 'is-active');
+      quickJumpEditor.classList.remove('is-open');
+      quickJumpAdd.setAttribute('aria-expanded', 'false');
       focusBtn.disabled = true;
       autoBtn.disabled = true;
       focusCellBadge.style.display = 'none';
@@ -1554,6 +1712,67 @@
       focusBtn.title = `Focus is OFF · click or press ${shortcutLabel} to pin the active cell`;
 
     }
+  }
+
+  function renderPillQuickJumps() {
+    const scrollLeft = quickJumpList.scrollLeft;
+    quickJumpList.replaceChildren();
+    for (const entry of settings.quickJumpColumns || []) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'sf-jump-chip';
+      chip.textContent = entry.label ? `${entry.label} · ${entry.col}` : entry.col;
+      chip.title = entry.label
+        ? `Jump to ${entry.label} (${entry.col}) on the active row`
+        : `Jump to column ${entry.col} on the active row`;
+      chip.setAttribute('aria-label', entry.label
+        ? `Jump to ${entry.label}, column ${entry.col}, on the active row`
+        : `Jump to column ${entry.col} on the active row`);
+      chip.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (!settings.extensionEnabled) return;
+        const active = Config.parseCellAddress(readActiveCellLabel() || lastActiveCellLabel);
+        if (!active) {
+          showToast('Select a cell first, then click a saved column', 'warn', 1450);
+          return;
+        }
+        jumpToCellAddress(`${entry.col}${active.row}`);
+      });
+      quickJumpList.appendChild(chip);
+    }
+    quickJumpList.scrollLeft = scrollLeft;
+  }
+
+  function savePillQuickJump() {
+    const entry = Config.parseQuickJumpColumn(quickJumpInput.value);
+    if (!entry) {
+      showToast('Enter a column like C or C:Phone', 'warn', 1600);
+      quickJumpInput.focus();
+      return;
+    }
+    const entries = settings.quickJumpColumns || [];
+    const index = entries.findIndex((item) => item.col === entry.col);
+    if (index >= 0) {
+      const previous = entries[index];
+      if (!entry.label || entry.label === previous.label) {
+        showToast(`${entry.col} is already saved. Use ${entry.col}:Name to label it.`, 'warn', 1750);
+        quickJumpInput.focus();
+        return;
+      }
+      persistSettings({ quickJumpColumns: entries.map((item, itemIndex) => itemIndex === index ? entry : item) });
+      showToast(`Updated jump name: <strong>${escapeHtml(entry.label)}</strong>`, 'on', 1300);
+    } else {
+      if (entries.length >= 150) {
+        showToast('Saved column limit reached (150)', 'warn', 1500);
+        return;
+      }
+      persistSettings({ quickJumpColumns: [...entries, entry] });
+      showToast(`Saved quick jump <strong>${escapeHtml(entry.label || entry.col)}</strong>`, 'on', 1300);
+    }
+    quickJumpInput.value = '';
+    quickJumpEditor.classList.remove('is-open');
+    quickJumpAdd.setAttribute('aria-expanded', 'false');
+    quickJumpInput.blur();
   }
 
   function showToast(htmlContent, tone = 'on', duration = 1450) {
@@ -3110,6 +3329,37 @@
       quickCopyActiveCoordinate();
     } else {
       toggleFocusMode('pill');
+    }
+  });
+
+  quickJumpAdd.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!settings.extensionEnabled) return;
+    const isOpening = !quickJumpEditor.classList.contains('is-open');
+    quickJumpEditor.classList.toggle('is-open', isOpening);
+    quickJumpAdd.setAttribute('aria-expanded', String(isOpening));
+    quickJumpAdd.title = isOpening ? 'Close quick column jump editor' : 'Add a quick column jump';
+    if (isOpening) quickJumpInput.focus();
+  });
+
+  quickJumpEditor.addEventListener('click', (e) => e.stopPropagation());
+  quickJumpSave.addEventListener('click', (e) => {
+    e.stopPropagation();
+    savePillQuickJump();
+  });
+  quickJumpInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      savePillQuickJump();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      quickJumpEditor.classList.remove('is-open');
+      quickJumpAdd.setAttribute('aria-expanded', 'false');
+      quickJumpInput.blur();
+    } else {
+      e.stopPropagation();
     }
   });
 
