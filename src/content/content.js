@@ -256,9 +256,9 @@
       transform: translateX(-50%) translateY(0);
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      height: 35px;
-      padding: 0 7px 0 5px;
+      gap: 6px;
+      height: 37px;
+      padding: 0 9px 0 7px;
       border-radius: 999px;
       background: rgba(15, 23, 42, 0.92);
       backdrop-filter: blur(14px) saturate(165%);
@@ -626,15 +626,15 @@
     .sf-jump-group {
       display: inline-flex;
       align-items: center;
-      gap: 3px;
+      gap: 6px;
       min-width: 0;
-      max-width: min(190px, 28vw);
+      max-width: min(245px, 34vw);
     }
 
     .sf-jump-list {
       display: inline-flex;
       align-items: center;
-      gap: 3px;
+      gap: 5px;
       min-width: 0;
       overflow-x: auto;
       scrollbar-width: none;
@@ -648,14 +648,14 @@
     .sf-jump-add {
       appearance: none;
       flex: 0 0 auto;
-      height: 22px;
-      padding: 0 7px;
+      height: 24px;
+      padding: 0 9px;
       border: 1px solid rgba(52, 211, 153, 0.42);
       border-radius: 7px;
       color: #d1fae5;
       background: rgba(16, 185, 129, 0.13);
       font: inherit;
-      font-size: 10px;
+      font-size: 10.5px;
       font-weight: 650;
       line-height: 1;
       white-space: nowrap;
@@ -664,7 +664,7 @@
     }
 
     .sf-jump-chip {
-      max-width: 135px;
+      max-width: 165px;
       overflow: hidden;
       text-overflow: ellipsis;
     }
@@ -675,13 +675,19 @@
       background: rgba(16, 185, 129, 0.25);
     }
 
+    .sf-jump-add[aria-expanded="true"] {
+      border-color: rgba(52, 211, 153, 0.9);
+      background: rgba(16, 185, 129, 0.3);
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.12);
+    }
+
     .sf-jump-chip:active,
     .sf-jump-add:active {
       transform: scale(0.96);
     }
 
     .sf-jump-add {
-      width: 22px;
+      width: 24px;
       padding: 0;
       border-radius: 50%;
       font-size: 16px;
@@ -696,7 +702,7 @@
       display: none;
       align-items: center;
       gap: 6px;
-      width: min(250px, calc(100vw - 24px));
+      width: min(285px, calc(100vw - 24px));
       padding: 8px;
       border: 1px solid rgba(148, 163, 184, 0.28);
       border-radius: 11px;
@@ -1167,7 +1173,7 @@
   quickJumpInput.type = 'text';
   quickJumpInput.className = 'sf-jump-input';
   quickJumpInput.maxLength = 40;
-  quickJumpInput.placeholder = 'Column e.g. C or C:Phone';
+  quickJumpInput.placeholder = 'Jump column e.g. C or C:Phone';
   quickJumpInput.setAttribute('aria-label', 'Column letter and optional name');
   const quickJumpSave = document.createElement('button');
   quickJumpSave.type = 'button';
@@ -1721,7 +1727,7 @@
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'sf-jump-chip';
-      chip.textContent = entry.label ? `${entry.label} · ${entry.col}` : entry.col;
+      chip.textContent = entry.label ? `Jump ${entry.label} (${entry.col})` : `Jump ${entry.col}`;
       chip.title = entry.label
         ? `Jump to ${entry.label} (${entry.col}) on the active row`
         : `Jump to column ${entry.col} on the active row`;
