@@ -2051,7 +2051,7 @@
   }
 
   function isExternalUiInputFocused() {
-    const el = document.activeElement;
+    const el = shadow.activeElement || document.activeElement;
     if (!el) return false;
     const tag = el.tagName;
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
@@ -3040,6 +3040,14 @@
 
   window.addEventListener('keydown', (e) => {
     if (!settings.extensionEnabled) return;
+
+    // The quick-jump input/buttons live in our Shadow DOM. Handle their keys
+    // locally before the sheet's validation, row-gate, and shortcut handlers.
+    const quickJumpFocused = shadow.activeElement === quickJumpInput ||
+      shadow.activeElement === quickJumpSave ||
+      shadow.activeElement === quickJumpAdd ||
+      quickJumpList.contains(shadow.activeElement);
+    if (quickJumpFocused) return;
 
     // 1. Main Focus Toggle Shortcut (default Alt+S)
     if (Config.matchesShortcut(e, settings.shortcut)) {
