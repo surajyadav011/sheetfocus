@@ -1314,6 +1314,35 @@ input:checked + .switch-sm::after {
   background: rgba(51, 65, 85, 0.9);
 }
 
+.mini-label {
+  display: block;
+  margin: 8px 0 4px;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+#blankFillButton {
+  width: 100%;
+  margin-top: 7px;
+  min-height: 30px;
+  border-color: var(--accent-edge);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+#blankFillButton strong {
+  color: var(--accent);
+}
+
+#blankFillButton:disabled {
+  opacity: 0.58;
+  cursor: wait;
+}
+
+#blankFillStatus {
+  margin: 6px 0;
+}
+
 #panel-tools {
   max-height: 332px;
   overflow-y: auto;

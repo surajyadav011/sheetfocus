@@ -44,6 +44,7 @@
   // Smart Data Validation state (local session cache — zero sheet mutation)
   const seenValuesByCol = new Map(); // col -> Map(normalizedVal -> firstCell)
   const cellValuesByAddr = new Map(); // cellAddr -> { col, key } (prevents false-positive duplicates on edit)
+  const pendingBlankFillRequests = new Map();
   let validationDebounceTimer = null;
   let valPopupTimer = null;
   let lastValidationIssueKey = '';
@@ -3336,6 +3337,33 @@
       });
       return false;
     }
+    if (message.type === 'SHEETFOCUS_BLANK_FILL') {
+      const value = typeof message.value === 'string' ? message.value : '';
+      if (!value || value.length > 500 || /^\s*=/.test(value)) {
+        sendResponse({ ok: false, error: 'Enter a plain value (not a formula) first.' });
+        return false;
+      }
+      const sidebarFrame = Array.from(document.querySelectorAll('iframe')).find(isSurajSheetSidebarFrame);
+      if (!sidebarFrame || !sidebarFrame.contentWindow) {
+        sendResponse({ ok: false, error: 'Open SurajSheet → Blank-only Autofill from the Sheet menu once, then keep its sidebar open.' });
+        return false;
+      }
+      const requestId = `blank-fill-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const timeoutId = setTimeout(() => {
+        const pending = pendingBlankFillRequests.get(requestId);
+        if (!pending) return;
+        pendingBlankFillRequests.delete(requestId);
+        pending.sendResponse({ ok: false, error: 'The Sheet sidebar did not respond. Reopen SurajSheet → Blank-only Autofill and try again.' });
+      }, 120000);
+      pendingBlankFillRequests.set(requestId, { sendResponse, timeoutId });
+      sidebarFrame.contentWindow.postMessage({
+        channel: 'SURAJSHEET_BLANK_FILL',
+        type: 'FILL',
+        requestId,
+        value
+      }, '*');
+      return true;
+    }
     if (message.type === 'SHEETFOCUS_TOGGLE_FOCUS') {
       toggleFocusMode('popup');
       sendResponse({ ok: true, focusActive: settings.focusActive });
@@ -3401,5 +3429,32 @@
       return false;
     }
     return false;
+  });
+
+  function isSurajSheetSidebarFrame(frame) {
+    try {
+      const url = new URL(frame.src, location.href);
+      const host = url.hostname.toLowerCase();
+      const isAppsScriptHost = host === 'script.google.com' ||
+        host === 'script.googleusercontent.com' || host.endsWith('-script.googleusercontent.com');
+      return isAppsScriptHost && /userCodeAppPanel/i.test(url.pathname);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (!data || data.channel !== 'SURAJSHEET_BLANK_FILL' || data.type !== 'RESULT' || typeof data.requestId !== 'string') return;
+    const sourceIsSurajSheetSidebar = Array.from(document.querySelectorAll('iframe')).some((frame) =>
+      frame.contentWindow === event.source && isSurajSheetSidebarFrame(frame));
+    if (!sourceIsSurajSheetSidebar) return;
+    const pending = pendingBlankFillRequests.get(data.requestId);
+    if (!pending) return;
+    clearTimeout(pending.timeoutId);
+    pendingBlankFillRequests.delete(data.requestId);
+    pending.sendResponse(data.result && typeof data.result === 'object'
+      ? data.result
+      : { ok: false, error: 'The Sheet sidebar returned an invalid response.' });
   });
 })();

@@ -103,6 +103,10 @@
   const clearAnchorBtn = document.getElementById('clearAnchorBtn');
 
   const toggleQuickCopy = document.getElementById('toggleQuickCopy');
+  const blankFillValueInput = document.getElementById('blankFillValueInput');
+  const blankFillButton = document.getElementById('blankFillButton');
+  const blankFillButtonValue = document.getElementById('blankFillButtonValue');
+  const blankFillStatus = document.getElementById('blankFillStatus');
 
   // Settings controls
   const shortcutRecorderBtn = document.getElementById('shortcutRecorderBtn');
@@ -691,6 +695,11 @@
     toggleCompactPill.checked = settings.compactPill;
     toggleCellBadge.checked = settings.showCellBadge;
     toggleToasts.checked = settings.showToasts;
+    if (document.activeElement !== blankFillValueInput) {
+      blankFillValueInput.value = settings.blankFillValue;
+    }
+    blankFillButtonValue.textContent = settings.blankFillValue || '…';
+    blankFillButton.disabled = !settings.blankFillValue;
 
     renderMiniSheetHighlight();
   }
@@ -961,6 +970,46 @@
   clearAnchorBtn.addEventListener('click', () => sendToActiveSheet('SHEETFOCUS_CLEAR_ANCHOR'));
 
   toggleQuickCopy.addEventListener('change', () => savePatch({ quickCopyEnabled: toggleQuickCopy.checked }));
+  blankFillValueInput.addEventListener('input', () => {
+    const value = blankFillValueInput.value.slice(0, 500);
+    blankFillButtonValue.textContent = value || '…';
+    blankFillButton.disabled = !value;
+    blankFillStatus.textContent = 'Click once to fill only verified blank cells.';
+  });
+  blankFillValueInput.addEventListener('change', () => {
+    savePatch({ blankFillValue: blankFillValueInput.value.slice(0, 500) });
+  });
+  blankFillButton.addEventListener('click', () => {
+    const value = blankFillValueInput.value;
+    if (!value) return;
+    savePatch({ blankFillValue: value });
+    blankFillButton.disabled = true;
+    blankFillStatus.textContent = 'Checking selected blank cells…';
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const tab = tabs && tabs[0];
+      if (!tab || !tab.id || !tab.url || !tab.url.startsWith('https://docs.google.com/spreadsheets/')) {
+        blankFillButton.disabled = false;
+        blankFillStatus.textContent = 'Open your Google Sheet, select a range, then try again.';
+        return;
+      }
+      chrome.tabs.sendMessage(tab.id, { type: 'SHEETFOCUS_BLANK_FILL', value }, (result) => {
+        const error = chrome.runtime.lastError;
+        blankFillButton.disabled = false;
+        if (error) {
+          blankFillStatus.textContent = 'Refresh the Sheet, open SurajSheet → Blank-only Autofill once, then try again.';
+          return;
+        }
+        if (!result || !result.ok) {
+          blankFillStatus.textContent = result?.error || 'Open the SurajSheet sidebar once, then try again.';
+          return;
+        }
+        const parts = [`Filled ${result.filled} blank cell${result.filled === 1 ? '' : 's'}.`];
+        if (result.skipped) parts.push(`Skipped ${result.skipped} existing, formula, or merged cell${result.skipped === 1 ? '' : 's'}.`);
+        if (result.failed) parts.push(`${result.failed} blank cell${result.failed === 1 ? '' : 's'} could not be edited.`);
+        blankFillStatus.textContent = parts.join(' ');
+      });
+    });
+  });
   document.getElementById('blankFillSetupBtn').addEventListener('click', () => {
     chrome.tabs.create({ url: 'https://github.com/surajyadav011/sheetfocus/blob/main/apps-script/README.md' });
   });
